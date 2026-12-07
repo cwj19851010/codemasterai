@@ -1,18 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
-  <title id="title">CodeMaster</title>
-  <desc id="desc">CodeMaster 代码括号与终端光标组成的品牌标志</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="cm-title cm-desc">
+  <title id="cm-title">CodeMaster</title>
+  <desc id="cm-desc">CodeMaster 图标：代码尖括号构成的菱形与星芒光标</desc>
   <defs>
-    <linearGradient id="cm-gradient" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+    <linearGradient id="cm-tile" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
       <stop stop-color="#2563EB"/>
       <stop offset="0.52" stop-color="#0EA5E9"/>
       <stop offset="1" stop-color="#06B6D4"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#cm-gradient)"/>
+  <rect x="4" y="4" width="56" height="56" rx="15" fill="url(#cm-tile)"/>
   <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="14.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.2"/>
   <g transform="translate(10 10) scale(0.7)">
-    <path d="M24 10 L7 32 L24 54 L30 48 L19 32 L30 16 Z" fill="#FFFFFF"/>
-    <path d="M40 10 L57 32 L40 54 L34 48 L45 32 L34 16 Z" fill="#FFFFFF"/>
-    <path d="M35 17 H41 L33 47 H27 Z" fill="#FFFFFF"/>
+    <g>
+      <path d="M24 10 L7 32 L24 54 L30 48 L19 32 L30 16 Z" fill="#FFFFFF"/>
+      <path d="M40 10 L57 32 L40 54 L34 48 L45 32 L34 16 Z" fill="#FFFFFF"/>
+      <path fill="#FFFFFF" d="M32 21.5L34.76 29.240000000000002L42.5 32L34.76 34.76L32 42.5L29.240000000000002 34.76L21.5 32L29.240000000000002 29.240000000000002Z"/>
+    </g>
   </g>
 </svg>

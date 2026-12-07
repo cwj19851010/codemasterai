@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
-  <title id="title">CodeMaster monochrome symbol</title>
-  <desc id="desc">CodeMaster 代码括号与终端光标组成的品牌标志</desc>
-  <g transform="">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="cm-title cm-desc">
+  <title id="cm-title">CodeMaster symbol (monochrome)</title>
+  <desc id="cm-desc">CodeMaster 标志：代码尖括号构成的菱形内，代码行末的光标是一颗星芒，表示代码由 AI 自动生成</desc>
+  <g>
     <path d="M24 10 L7 32 L24 54 L30 48 L19 32 L30 16 Z" fill="#0F172A"/>
     <path d="M40 10 L57 32 L40 54 L34 48 L45 32 L34 16 Z" fill="#0F172A"/>
-    <path d="M35 17 H41 L33 47 H27 Z" fill="#0F172A"/>
+    <path fill="#0F172A" d="M32 21.5L34.76 29.240000000000002L42.5 32L34.76 34.76L32 42.5L29.240000000000002 34.76L21.5 32L29.240000000000002 29.240000000000002Z"/>
   </g>
 </svg>
