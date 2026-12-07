@@ -323,7 +323,7 @@ public class TemplateCodeGenerator
         AddComputedFieldScripts(globalSection, fields, pageType, "form");
         AddAggregateFieldScripts(globalSection, fields, relations, pageType);
         AddMultipleFieldNormalizers(globalSection, fields, pageType);
-        AddDictLabelHelper(globalSection, fields, pageType);
+        AddDictLabelHelper(globalSection, result.VueContent);
         AddMultipleQueryNormalizer(globalSection, fields, pageType);
         AddUploadDisplayHelper(globalSection, result.VueContent);
 
@@ -2212,10 +2212,13 @@ public class TemplateCodeGenerator
         }
     }
 
-    private static void AddDictLabelHelper(ScriptBuilder.ScriptSection mainSection, List<EntityField> fields, string pageType)
+    private static void AddDictLabelHelper(ScriptBuilder.ScriptSection mainSection, string vueContent)
     {
-        if (pageType is not ("index" or "detail")) return;
-        if (!fields.Any(f => IsChoiceControl(f.FormControlType) && !string.IsNullOrWhiteSpace(f.SelectOptions))) return;
+        // 子表卡片（add/edit）也会渲染 getDictLabel(scope.row.xxx, xxxOptions)，
+        // 但它的字段脚本只进子 composable，主 composable 曾按 pageType 提前返回，
+        // 结果 add.vue 把 undefined 当函数调用。按最终模板里的实际引用来声明，
+        // 和 AddUploadDisplayHelper 保持一致。
+        if (!vueContent.Contains("getDictLabel(", StringComparison.Ordinal)) return;
 
         AddOrReplaceFunction(mainSection, new FunctionInfo
         {

@@ -53,6 +53,12 @@ public interface IModuleEntityService : ICrudApplicationService<ModuleEntity, Mo
     Task<bool> GenerateProjectSmartCodeAsync(ProjectCodeGenerationDto input);
 
     /// <summary>
+    /// 保证每个模块至少有一个能独立成页的实体：模块全是子表时，把父实体在别的模块的子表提升为独立页面。
+    /// 返回做了哪些修复，便于写进变更集的自愈记录。
+    /// </summary>
+    Task<List<string>> NormalizeModuleLandingEntitiesAsync(long projectId);
+
+    /// <summary>
     /// 同步菜单到目标项目数据库
     /// </summary>
     Task<bool> SyncMenuToTargetAsync(long id);

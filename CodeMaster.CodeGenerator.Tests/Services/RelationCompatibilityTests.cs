@@ -132,6 +132,61 @@ public class RelationCompatibilityTests
     }
 
     [Fact]
+    public void BuildTemplateContext_NormalizesLowercaseRelationFieldNames()
+    {
+        // 模型经常把 SourceField 写成列名 "id"、ChildForeignKey 写成 "orderid"。校验按大小写
+        // 不敏感放行，但模板生成的是 nameof(...)，C# 区分大小写 —— 原样输出就是 nameof(id)，
+        // 生成项目直接 CS0103，连 dotnet build 都过不去（"迁移数据库"第一步就是 build）。
+        var (db, dbFile) = CodeGeneratorServiceTests.CreateMetadataDb();
+        try
+        {
+            db.CodeFirst.InitTables(typeof(OneToManyRelation));
+
+            var parent = CreateEntity(14, "Order", "orders");
+            var child = CreateEntity(15, "OrderItem", "order_items", isChildTable: true);
+            db.Insertable(new[] { parent, child }).ExecuteCommand();
+
+            db.Insertable(new[]
+            {
+                CreateField(205, child.Id, "OrderId"),
+                CreateField(206, child.Id, "ProductName", showInList: true)
+            }).ExecuteCommand();
+
+            var relation = new OneToManyRelation
+            {
+                Id = 304,
+                ModuleEntityId = parent.Id,
+                MasterField = "id",
+                ChildEntityId = child.Id,
+                ChildEntityName = child.Name,
+                ChildForeignKey = "orderid",
+                OrderNum = 1,
+                CreateBy = "test",
+                CreateTime = DateTime.UtcNow,
+                UpdateUserId = 0
+            };
+
+            var context = new CodeGeneratorService(db).BuildTemplateContext(
+                parent,
+                db.Queryable<EntityField>().Where(x => x.ModuleEntityId == parent.Id).ToList(),
+                new List<OneToManyRelation> { relation },
+                "CompatibilityProject",
+                "Orders");
+
+            var entity = Assert.IsAssignableFrom<IDictionary<string, object?>>(context["entity"]);
+            var generated = Assert.Single(Assert.IsType<List<Dictionary<string, object?>>>(entity["one_to_many_relations"]));
+
+            Assert.Equal("Id", generated["master_field"]);
+            Assert.Equal("OrderId", generated["child_foreign_key"]);
+        }
+        finally
+        {
+            db.Dispose();
+            CodeGeneratorServiceTests.TryDelete(dbFile);
+        }
+    }
+
+    [Fact]
     public void BuildTemplateContext_PreservesLegacySelectTableShape()
     {
         var (db, dbFile) = CodeGeneratorServiceTests.CreateMetadataDb();

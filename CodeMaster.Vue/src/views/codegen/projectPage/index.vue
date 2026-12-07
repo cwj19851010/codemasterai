@@ -1352,7 +1352,7 @@ function addFieldBindingToTarget(payload, target, index = null) {
     bindingRole: descriptor.role,
     bindingStatus: 1,
     syncMode: 1,
-    autoIncludeNewFields: false,
+    autoIncludeNewFields: [3, 5, 6].includes(descriptor.role),
     controlType: '',
     labelOverride: field.name,
     propsJson: '{}',
@@ -1627,6 +1627,9 @@ function onBindingSourceChange() {
 }
 
 function onBindingRoleChange() {
+  // A container binding is the scaffold that receives child fields; opt in by default so a
+  // freshly designed page keeps up when the entity gains fields. Users can still switch it off.
+  if ([3, 5, 6].includes(bindingDraft.bindingRole)) bindingDraft.autoIncludeNewFields = true
   if (!compatibleBindingSources.value.some(item => item.sourceKey === bindingDraft.dataSourceKey)) {
     bindingDraft.dataSourceKey = compatibleBindingSources.value[0]?.sourceKey || ''
     bindingDraft.fieldId = undefined

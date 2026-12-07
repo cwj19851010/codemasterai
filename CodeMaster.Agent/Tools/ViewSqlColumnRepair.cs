@@ -20,10 +20,17 @@ namespace CodeMaster.Agent.Tools;
 /// blocked. The catalog is the authority on what a managed table actually has, so the reference is
 /// rewritten to the primary key and the rewrite is reported like every other automatic repair.
 ///
-/// Only a qualified reference onto a managed table is considered, and only when the column provably
-/// does not exist there while <c>&lt;EntityName&gt;Id</c> is exactly what was written. Anything else —
-/// an external table, an alias the SQL does not declare, a column that exists, a name that is simply
-/// misspelled — is left untouched rather than guessed at.
+/// The second mistake is writing the catalog's field name instead of the physical column name. The
+/// model sees <c>ProjectId</c> in the catalog and writes <c>pc.ProjectId</c>, but the table created by
+/// the generated project's migration has <c>project_id</c>; SQLite and PostgreSQL both fail with
+/// <c>no such column: pc.ProjectId</c> at query time. A field the catalog can match by name is
+/// therefore rewritten to its own <c>ColumnName</c>, which is exactly the column the database has.
+///
+/// Only a qualified reference onto a managed table is considered, and only when the catalog can prove
+/// the target: either a field with that name (rewritten to its physical column) or
+/// <c>&lt;EntityName&gt;Id</c> written against a table whose key is <c>Id</c>. Anything else — an
+/// external table, an alias the SQL does not declare, a name that is simply misspelled — is left
+/// untouched rather than guessed at.
 /// </remarks>
 internal static class ViewSqlColumnRepair
 {
@@ -64,8 +71,24 @@ internal static class ViewSqlColumnRepair
             var column = match.Groups[2].Value;
             if (!aliases.TryGetValue(qualifier, out var entity))
                 return match.Value;
-            if (entity.Fields.Count == 0 || HasField(entity, column))
+            if (entity.Fields.Count == 0)
                 return match.Value;
+
+            var field = FindField(entity, column);
+            if (field != null)
+            {
+                // A case-only difference is not worth touching: SQLite and PostgreSQL both fold
+                // unquoted identifiers, so "Id" and "id" are the same column. An underscore
+                // difference ("ProjectId" vs "project_id") is a different column, and that is the
+                // case the physical view cannot resolve.
+                if (string.IsNullOrWhiteSpace(field.ColumnName) ||
+                    string.Equals(field.ColumnName, column, StringComparison.OrdinalIgnoreCase))
+                    return match.Value;
+
+                repairs.Add(
+                    $"Read '{qualifier}.{column}' as '{qualifier}.{field.ColumnName}': the physical column for '{entity.EntityName}.{field.Name}' is '{field.ColumnName}'.");
+                return $"{qualifier}.{field.ColumnName}";
+            }
 
             var target = ResolvePrimaryKey(entity, column);
             if (target == null)
@@ -150,8 +173,8 @@ internal static class ViewSqlColumnRepair
                    string.Equals(item.EntityName, bare, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static bool HasField(ViewBuilderEntityDto entity, string column) =>
-        entity.Fields.Any(field =>
+    private static ViewBuilderFieldDto? FindField(ViewBuilderEntityDto entity, string column) =>
+        entity.Fields.FirstOrDefault(field =>
             string.Equals(field.Name, column, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(field.ColumnName, column, StringComparison.OrdinalIgnoreCase));
 

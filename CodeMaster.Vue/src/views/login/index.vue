@@ -13,7 +13,7 @@
       <div class="showcase-inner">
         <div class="brand">
           <div class="brand-mark">
-            <el-icon :size="24"><Platform /></el-icon>
+            <img src="/codemaster-symbol.svg" alt="" />
           </div>
           <span class="brand-name">{{ t('app_title') }}</span>
         </div>
@@ -123,7 +123,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { User, Lock, View, Hide, Platform, Grid, MagicStick, Connection } from '@element-plus/icons-vue'
+import { User, Lock, View, Hide, Grid, MagicStick, Connection } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getToken } from '@/utils/auth'
 import { useI18n } from 'vue-i18n'
@@ -347,11 +347,16 @@ onMounted(async () => {
     height: 46px;
     align-items: center;
     justify-content: center;
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 12px;
-    color: #fff;
-    background: linear-gradient(135deg, rgba(var(--app-primary-rgb, 37, 99, 235), 0.95), rgba(var(--app-accent-rgb, 5, 150, 105), 0.9));
-    box-shadow: 0 14px 30px rgba(2, 8, 20, 0.45);
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: 0 14px 30px rgba(2, 8, 20, 0.3);
+
+    img {
+      display: block;
+      width: 38px;
+      height: 38px;
+    }
   }
 
   .brand-name {

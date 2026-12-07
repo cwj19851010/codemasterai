@@ -9,8 +9,11 @@
           rel="noopener noreferrer"
           title="返回官网主页"
         >
-          <h2 v-if="!isCollapse">{{t('app_title')}}</h2>
-          <h2 v-else>CM</h2>
+          <img v-if="isCollapse" class="logo-symbol" src="/codemaster-symbol.svg" alt="CodeMaster" />
+          <template v-else>
+            <img class="logo-symbol" src="/codemaster-symbol.svg" alt="" />
+            <h2>{{t('app_title')}}</h2>
+          </template>
         </a>
       </div>
       <el-menu
@@ -205,17 +208,26 @@ onUnmounted(async () => {
       display: flex;
       align-items: center;
       justify-content: center;
+      gap: 9px;
       height: 100%;
+      padding: 0 12px;
       text-decoration: none;
       cursor: pointer;
     }
 
+    .logo-symbol {
+      width: 32px;
+      height: 32px;
+      flex: none;
+    }
+
     h2 {
       color: var(--sidebar-logo-color, #fff);
-      font-size: 20px;
+      font-size: 18px;
       margin: 0;
-      font-weight: 600;
-      letter-spacing: 0;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
     }
   }
 

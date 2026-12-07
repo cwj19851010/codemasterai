@@ -501,14 +501,14 @@ public class CodeGeneratorService
 
             relationList.Add(new Dictionary<string, object?>
             {
-                ["master_field"] = r.MasterField,
+                ["master_field"] = ResolveRelationFieldName(fields, r.MasterField, entity.HasPrimaryKey),
                 ["child_entity_id"] = r.ChildEntityId,
                 ["child_entity_name"] = r.ChildEntityName,
                 ["child_module_name"] = childModule?.ModuleName ?? moduleName,
                 ["child_entity_name_lower"] = ToCamelCase(r.ChildEntityName),
                 ["child_entity_name_all_lower"] = CodeGenNaming.ToPathSegment(r.ChildEntityName),
                 ["child_entity_description"] = childEntity?.Description ?? r.ChildEntityName,
-                ["child_foreign_key"] = r.ChildForeignKey,
+                ["child_foreign_key"] = ResolveRelationFieldName(childAllFields, r.ChildForeignKey, childEntity.HasPrimaryKey),
                 ["child_fields"] = childFieldList,
                 ["child_editable_fields"] = childEditableFieldList,
             });
@@ -1043,6 +1043,37 @@ public class CodeGeneratorService
         if (string.IsNullOrEmpty(str))
             return str;
         return char.ToLowerInvariant(str[0]) + str[1..];
+    }
+
+    /// <summary>
+    /// 把关系里保存的字段名还原成元数据里的规范属性名。
+    /// <para>
+    /// 生成代码是 <c>nameof({字段})</c>，而 C# 区分大小写。关系行里存的可能是列名、小写或带空格
+    /// （模型常写 <c>id</c> / <c>projectid</c>，校验按大小写不敏感放行），原样输出就得到
+    /// <c>nameof(id)</c> → <c>CS0103</c>，整个生成项目编译不过，连"迁移数据库"都跑不起来。
+    /// </para>
+    /// <para>
+    /// 匹配不到字段时不猜：只有实体有主键且名字就是 id 才认定隐式主键，其余原样返回，
+    /// 让问题继续暴露而不是被悄悄改写成另一个错误的名字。
+    /// </para>
+    /// </summary>
+    private static string ResolveRelationFieldName(
+        IEnumerable<EntityField> fields,
+        string? value,
+        bool hasPrimaryKey)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return hasPrimaryKey ? "Id" : string.Empty;
+
+        var match = fields.FirstOrDefault(field =>
+            string.Equals(field.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (match != null)
+            return match.Name;
+
+        return hasPrimaryKey && string.Equals(trimmed, "Id", StringComparison.OrdinalIgnoreCase)
+            ? "Id"
+            : trimmed;
     }
 
     private static string GetRelatedEntityIdField(EntityField field)

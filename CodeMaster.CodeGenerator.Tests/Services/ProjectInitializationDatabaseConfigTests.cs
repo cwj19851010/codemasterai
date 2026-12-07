@@ -37,6 +37,67 @@ public class ProjectInitializationDatabaseConfigTests
         }
     }
 
+    [Fact]
+    public async Task Step3_Sqlite_WritesRelativeDatabasePathAndCreatesFolder()
+    {
+        var root = Path.Combine(CodeMasterTestPaths.Root, $"CodeMasterSqlitePath-{Guid.NewGuid():N}");
+        var projectName = $"SampleProject{Guid.NewGuid():N}";
+        var webApiPath = Path.Combine(root, $"{projectName}.WebApi");
+        var migratorPath = Path.Combine(root, $"{projectName}.Migrator");
+        Directory.CreateDirectory(webApiPath);
+        Directory.CreateDirectory(migratorPath);
+
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(root, ".codemaster-init-state.json"),
+                "{\"DatabaseConfigured\":false}");
+            foreach (var path in new[]
+                     {
+                         Path.Combine(webApiPath, "appsettings.json"),
+                         Path.Combine(webApiPath, "appsettings.Development.json"),
+                         Path.Combine(migratorPath, "appsettings.json")
+                     })
+            {
+                await File.WriteAllTextAsync(
+                    path,
+                    "{\"ConnectionStrings\":{\"DefaultConnection\":\"Data Source=old.db\"},\"DbProvider\":\"Sqlite\"}");
+            }
+
+            var service = new ProjectInitializationService(new ConfigurationBuilder().Build());
+            await service.Step3_UpdateDatabaseConfigAsync(
+                projectName,
+                root,
+                "SQLite",
+                $@"Data Source=..\..\Database\Erp.db");
+
+            var expectedRelative = $@"..\\..\\Database\\Erp.db";
+            foreach (var path in new[]
+                     {
+                         Path.Combine(webApiPath, "appsettings.json"),
+                         Path.Combine(webApiPath, "appsettings.Development.json"),
+                         Path.Combine(migratorPath, "appsettings.json")
+                     })
+            {
+                var content = await File.ReadAllTextAsync(path);
+                Assert.Contains(expectedRelative, content);
+                Assert.DoesNotContain("old.db", content);
+            }
+
+            // 库文件目录要提前建出来，否则 SQLite 报 unable to open database file
+            Assert.True(Directory.Exists(Path.Combine(Path.GetDirectoryName(root)!, "Database")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+
+            var databaseDirectory = Path.Combine(Path.GetDirectoryName(root)!, "Database", projectName);
+            if (Directory.Exists(databaseDirectory))
+                Directory.Delete(databaseDirectory, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("<DbProvider>PostgreSQL</DbProvider>")]
     [InlineData("<DbProvider Condition=\"'$(DbProvider)'==''\">PostgreSQL</DbProvider>")]

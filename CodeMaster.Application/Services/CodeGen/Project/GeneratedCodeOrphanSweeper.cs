@@ -75,6 +75,33 @@ public static class GeneratedCodeOrphanSweeper
         if (live.Count == 0)
             return OrphanSweepResult.Empty;
 
+        return SweepCore(projectPath, projectName, live);
+    }
+
+    /// <summary>
+    /// 删除所有生成切片，供「重置测试数据」使用：此时元数据已经清空，没有存活实体可供比对。
+    /// <para>
+    /// 与 <see cref="Sweep"/> 共用同一套删除逻辑，因此用户写过的 partial 仍然整条保留。
+    /// 只有 <c>.auto.cs</c> 存在的文件才会被认定成生成切片——框架实体（System / Monitor）
+    /// 没有这个文件，天然不会被删。
+    /// </para>
+    /// </summary>
+    public static OrphanSweepResult SweepAll(string projectPath, string projectName) =>
+        SweepCore(projectPath, projectName, null);
+
+    /// <param name="live">存活实体集合；<c>null</c> 表示重置模式（全部视为孤儿）。</param>
+    private static OrphanSweepResult SweepCore(
+        string projectPath,
+        string projectName,
+        HashSet<(string Module, string Entity)>? live)
+    {
+        if (string.IsNullOrWhiteSpace(projectPath) ||
+            string.IsNullOrWhiteSpace(projectName) ||
+            !Directory.Exists(projectPath))
+        {
+            return OrphanSweepResult.Empty;
+        }
+
         var domainEntitiesRoot = Path.Combine(projectPath, $"{projectName}.Domain", "Entities");
         if (!Directory.Exists(domainEntitiesRoot))
             return OrphanSweepResult.Empty;
@@ -98,7 +125,7 @@ public static class GeneratedCodeOrphanSweeper
                 var entityName = fileName[..^AutoSuffix.Length];
                 if (entityName.Length == 0)
                     continue;
-                if (live.Contains((moduleName, entityName)))
+                if (live?.Contains((moduleName, entityName)) == true)
                     continue;
 
                 var userPartialPath = Path.Combine(moduleDirectory, $"{entityName}.cs");

@@ -21,6 +21,7 @@ public sealed class ComplexPageBatchOperationAdapter : ICodeMasterAgentBatchOper
     private readonly IAiAuthorizationService _authorizationService;
     private readonly IProjectModuleService _moduleService;
     private readonly IModuleEntityService _entityService;
+    private readonly IProjectPageService _pageService;
 
     private static JsonSerializerOptions CreateJsonOptions()
     {
@@ -33,12 +34,14 @@ public sealed class ComplexPageBatchOperationAdapter : ICodeMasterAgentBatchOper
         IComplexPageAgentPlanningService planningService,
         IAiAuthorizationService authorizationService,
         IProjectModuleService moduleService,
-        IModuleEntityService entityService)
+        IModuleEntityService entityService,
+        IProjectPageService pageService)
     {
         _planningService = planningService;
         _authorizationService = authorizationService;
         _moduleService = moduleService;
         _entityService = entityService;
+        _pageService = pageService;
     }
 
     public string OperationKind => "complex_page";
@@ -119,6 +122,23 @@ public sealed class ComplexPageBatchOperationAdapter : ICodeMasterAgentBatchOper
                 source.ServiceName = string.IsNullOrWhiteSpace(source.ServiceName) ? $"{entity.Name}Service" : source.ServiceName;
                 source.MethodName = string.IsNullOrWhiteSpace(source.MethodName) ? "GetListAsync" : source.MethodName;
                 source.DtoName = string.IsNullOrWhiteSpace(source.DtoName) ? $"{entity.Name}Dto" : source.DtoName;
+            }
+        }
+
+        // Re-running the same plan must update the page it created last time. Without this the
+        // unique page key rejects the second run and the whole ComplexPages stage fails.
+        if (!plan.ExistingPageId.HasValue && !string.IsNullOrWhiteSpace(plan.Definition.PageKey))
+        {
+            var pageKey = plan.Definition.PageKey.Trim();
+            var existing = (await _pageService.GetListAsync(new ProjectPageQueryDto
+            {
+                ProjectId = projectId,
+                PageKey = pageKey
+            })).FirstOrDefault(item => string.Equals(item.PageKey, pageKey, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                plan.ExistingPageId = existing.Id;
+                plan.ExpectedDefinitionVersion = existing.DefinitionVersion;
             }
         }
 

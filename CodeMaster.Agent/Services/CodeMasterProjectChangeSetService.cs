@@ -79,6 +79,11 @@ internal sealed class CodeMasterProjectChangeSetService : ICodeMasterProjectChan
     {
         var repairs = ProjectChangeSetIssueRepairs.RepairImplicitPrimaryKeys(proposal);
         repairs.AddRange(ProjectChangeSetIssueRepairs.NormalizeOneToManyRelations(proposal));
+        // Models frequently omit dataType on foreign-key fields, which defaults them to string.
+        // The referenced key is always long, so align the FK before the type check rejects it.
+        repairs.AddRange(ProjectChangeSetIssueRepairs.AlignForeignKeyFieldTypes(
+            proposal,
+            blueprint.Modules.SelectMany(module => module.Entities)));
         repairs.AddRange(ProjectChangeSetIssueRepairs.ResolveIdlessModuleUpdates(proposal, blueprint.Modules));
         repairs.AddRange(ProjectChangeSetIssueRepairs.AssignSingleCandidateModule(proposal, blueprint.Modules));
         repairs.AddRange(ProjectChangeSetIssueRepairs.DeferUnresolvedRelatedTargets(
@@ -377,6 +382,22 @@ internal sealed class CodeMasterProjectChangeSetService : ICodeMasterProjectChan
         {
             await _moduleService.DeleteAsync(moduleId);
             result.DeletedModuleIds.Add(moduleId);
+        }
+
+        // OneToMany marks the child end as IsChildTable, which is right for a detail grid but
+        // wrong for a child whose master lives in another module: that module would then have no
+        // page at all and its menu directory opens on a blank screen. Promote those to pages.
+        // Deleting entities/modules first keeps the repair from resurrecting something the same
+        // change set is removing.
+        try
+        {
+            result.AutomaticRepairs.AddRange(
+                await _entityService.NormalizeModuleLandingEntitiesAsync(projectId));
+        }
+        catch (Exception ex)
+        {
+            result.AutomaticRepairs.Add(
+                $"未能校正模块落地页面：{ex.Message.Trim()}（可稍后重新同步菜单重试）");
         }
 
         AddClientActions(projectId, proposal, existingEntities, result);

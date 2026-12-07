@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Net;
 using Microsoft.Extensions.Configuration;
 using SqlSugar;
+using CodeMaster.Core.Configuration;
 using CodeMaster.Domain.Entities.CodeGen;
 using CodeMaster.Domain.Entities.System;
 using CodeMaster.Infrastructure.Persistence.SqlSugar;
@@ -660,16 +661,20 @@ export default service
     /// </summary>
     private async Task UpdateDatabaseConfigAsync(string projectPath, string projectName, string databaseType, string connectionString)
     {
-        // 对于 SQLite，使用绝对路径（统一指向 {ProjectPath}/{ProjectName}.Migrator 下的同一个数据库文件）
+        // SQLite 统一落到「项目目录上一级 / Database / 库文件名」，
+        // 连接串写成相对项目子目录的形式（..\..\Database\{库}.db）。
+        // 两端（WebApi / Migrator）都按同一基准解析，工作目录不同也不会连到两个库上。
         var finalConnectionString = connectionString;
-        if (databaseType == "SQLite")
+        if (databaseType == "SQLite" && !ProjectService.IsLegacySqliteConnectionString(connectionString))
         {
             var dbFileName = ProjectService.ExtractSqliteFileName(connectionString);
-            if (!string.IsNullOrWhiteSpace(dbFileName))
-            {
-                var absolutePath = Path.GetFullPath(Path.Combine(projectPath, $"{projectName}.Migrator", dbFileName));
-                finalConnectionString = $"Data Source={absolutePath}";
-            }
+            if (string.IsNullOrWhiteSpace(dbFileName))
+                dbFileName = $"{projectName}.db";
+
+            finalConnectionString = SqliteConnectionStringResolver.BuildRelativeConnectionString(dbFileName);
+
+            // SQLite 不会创建上级目录，提前建出来，避免 "unable to open database file"
+            Directory.CreateDirectory(SqliteConnectionStringResolver.GetDatabaseDirectory(projectPath));
         }
 
         var utf8WithoutBom = new UTF8Encoding(false);
@@ -725,7 +730,7 @@ export default service
         {
             var content = await File.ReadAllTextAsync(migratorAppsettingsPath, utf8WithoutBom);
 
-            // 替换DefaultConnection连接字符串（SQLite 使用绝对路径）
+            // 替换DefaultConnection连接字符串（SQLite 用相对项目目录的路径）
             content = Regex.Replace(content,
                 @"""DefaultConnection"":\s*""[^""]*""",
                 $"\"DefaultConnection\": \"{finalConnectionString.Replace("\\", "\\\\")}\"");

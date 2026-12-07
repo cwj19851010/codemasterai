@@ -53,7 +53,7 @@
         </el-form-item>
 
         <el-form-item :label="t('connection_string')" prop="connectionString">
-          <DbConnectionEditor v-model="form.connectionString" :database-type="form.databaseType" />
+          <DbConnectionEditor v-model="form.connectionString" :database-type="form.databaseType" :project-name="form.projectName" />
         </el-form-item>
 
         <el-form-item :label="t('project_path')" prop="projectPath">

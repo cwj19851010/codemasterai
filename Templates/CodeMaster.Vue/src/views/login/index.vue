@@ -12,7 +12,7 @@
     <div class="login-card">
       <div class="card-header">
         <div class="logo">
-          <el-icon :size="50" color="#409eff"><Platform /></el-icon>
+          <img src="@/assets/images/codemaster-symbol.svg" alt="CodeMaster" />
         </div>
         <h2 class="title">CodeMaster</h2>
         <p class="subtitle">{{ t('login_title') }}</p>
@@ -72,7 +72,7 @@
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { User, Lock, View, Hide, Platform } from '@element-plus/icons-vue'
+import { User, Lock, View, Hide } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { useI18n } from 'vue-i18n'
 
@@ -227,6 +227,13 @@ const handleLogin = () => {
   .logo {
     margin-bottom: 20px;
     animation: pulse 2s infinite;
+
+    img {
+      display: block;
+      width: 58px;
+      height: 58px;
+      margin: 0 auto;
+    }
   }
 
   .title {

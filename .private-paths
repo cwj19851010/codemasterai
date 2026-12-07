@@ -1,0 +1,47 @@
+# CodeMaster 私有边界清单
+#
+# 这个文件是私有边界的「单一真相」。git 钩子、模板导出前的自检、构建校验
+# 都应该从这里读取，不要在别处再硬编码一份路径清单——今晚踩的三个坑
+# （include 引用被忽略的文件、overlay 引用不存在的文件、钩子通配误拦）
+# 根因都是同一份规则被写了多处。
+#
+# ── 规则 ──────────────────────────────────────────────────────────────
+# 每行一条；# 开头为注释，空行忽略。
+#
+#   dir/            整棵目录
+#   path/to/file    单个文件
+   #   *glob*          文件名通配，出现在任意路径层级都算命中
+#   !pattern        例外：即使命中上面的规则也不视为私有
+#
+# 例外优先于普通规则。当前唯一的例外是 Templates/：模板基线里的报表运行时
+# 属于「生成的项目」的产物，与 CodeMaster 本身是开源版还是高级版无关，必须入库。
+
+# ── 闭源模块 ──────────────────────────────────────────────────────────
+CodeMaster.Private/
+CodeMaster.MiniApp/
+CodeMaster.Vue/src-tauri/
+
+# ── 平台报表设计器（前端 UI，仅高级版提供） ──────────────────────────
+CodeMaster.Vue/src/views/codegen/print/
+CodeMaster.Vue/src/views/codegen/printTemplate/
+CodeMaster.Vue/src/components/PrintDesigner/
+CodeMaster.Vue/src/api/codegen/printTemplate.js
+CodeMaster.Vue/src/utils/printReport.js
+
+# ── 闭源能力相关文档 ─────────────────────────────────────────────────
+CODEGEN_ARCHITECTURE.md
+docs/print-template-schema.md
+docs/agent-printing-review-20260916.md
+docs/miniapp-control-map.md
+
+# ── 名称通配（任意位置出现都视为私有） ───────────────────────────────
+*GeneratedProjectAi*
+*GeneratedMiniApp*
+*PrintDesigner*
+*printTemplate*
+*printReport*
+
+# ── 例外 ─────────────────────────────────────────────────────────────
+# 模板基线是「生成的项目」的原料，里面包含报表预览、打印工具与模板种子，
+# 这些必须随模板一起分发，否则生成出来的项目没有报表功能。
+!Templates/

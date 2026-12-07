@@ -3,7 +3,10 @@
     <template v-if="!manualMode">
       <div v-if="isSqlite" class="db-field-row">
         <span class="db-field-label required">{{ t('db_sqlite_file') }}</span>
-        <el-input v-model="form.sqliteFile" placeholder="TradeErp.db（只填文件名，路径自动处理）" clearable />
+        <el-input v-model="form.sqliteFile" :placeholder="sqliteFilePlaceholder" clearable />
+        <div class="db-field-hint">
+          {{ sqliteHint }}
+        </div>
       </div>
       <div v-else class="db-fields-grid">
         <div class="db-field-row">
@@ -50,7 +53,9 @@ import { ElMessage } from 'element-plus'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
-  databaseType: { type: Number, default: 2 }
+  databaseType: { type: Number, default: 2 },
+  // 项目名：仅作为库文件名的兜底（留空时默认用项目名.db）
+  projectName: { type: String, default: '' }
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -66,6 +71,24 @@ const DB_PRESETS = {
 }
 
 const isSqlite = computed(() => props.databaseType === 4)
+
+const projectName = computed(() => (props.projectName || '').trim())
+
+// SQLite 的库文件名：留空时与项目名一致
+const sqliteFileName = computed(() => {
+  const name = normalizeSqliteFile(form.sqliteFile)
+  if (name) return name
+  return projectName.value ? `${projectName.value}.db` : 'CodeMaster.db'
+})
+
+const sqliteFilePlaceholder = computed(() => {
+  const suffix = projectName.value ? `${projectName.value}.db` : 'EngineeringManagement.db'
+  return `${suffix}（默认与项目名相同）`
+})
+
+const sqliteHint = computed(() => {
+  return `实际位置：项目目录\\..\\Database\\${sqliteFileName.value}`
+})
 
 const form = reactive({
   host: '127.0.0.1',
@@ -103,7 +126,9 @@ const buildConnection = (dbType, f) => {
     case 5:
       return `Data Source=${f.host || '127.0.0.1'}:${f.port || 1521}/${f.database};User ID=${f.username};Password=${f.password};`
     case 4:
-      return `Data Source=${normalizeSqliteFile(f.sqliteFile) || 'CodeMaster.db'}`
+      // 相对项目子目录（Xxx.WebApi / Xxx.Migrator）：项目目录上一级 / Database / 库文件名
+      // 后端会按同样的规则再规范一次，这里给出的是给用户看的最终形态。
+      return `Data Source=..\\..\\Database\\${sqliteFileName.value}`
     default:
       return `Server=${f.host || '127.0.0.1'};Port=${f.port || 3306};Database=${f.database};User ID=${f.username};Password=${f.password};Character Set=utf8mb4;SslMode=None;AllowPublicKeyRetrieval=True;`
   }
@@ -189,6 +214,11 @@ watch(form, () => {
   if (!manualMode.value) apply()
 }, { deep: true })
 
+// 项目名变化时库文件名兜底会变，预览与提交值都要跟着变
+watch(() => props.projectName, () => {
+  if (!manualMode.value) apply()
+})
+
 watch(() => props.modelValue, (v) => {
   if (manualMode.value) {
     if (v !== manualString.value) manualString.value = v || ''
@@ -246,6 +276,13 @@ const handleCopy = async () => {
       color: #f56c6c;
       margin-right: 4px;
     }
+  }
+
+  .db-field-hint {
+    font-size: 12px;
+    color: #a8abb2;
+    line-height: 1.5;
+    word-break: break-all;
   }
 }
 

@@ -1524,9 +1524,10 @@ public sealed class ProjectViewBuilderService : IProjectViewBuilderService
         var projectPath = project.ProjectPath ?? string.Empty;
         if (!projectPath.EndsWith(project.ProjectName, StringComparison.OrdinalIgnoreCase))
             projectPath = Path.Combine(projectPath, project.ProjectName);
-        var absolutePath = global::CodeMaster.Application.Services.CodeGen.ProjectService.EnsureSqliteDirectory(
-            Path.GetFullPath(Path.Combine(projectPath, $"{project.ProjectName}.Migrator", dataSource)));
-        connectionString = Regex.Replace(connectionString, @"Data Source\s*=\s*([^;]+)", "Data Source=" + absolutePath, RegexOptions.IgnoreCase);
+
+        // 与 WebApi / Migrator 用同一套解析规则：库文件在 {项目根}\..\Database\
+        connectionString = global::CodeMaster.Application.Services.CodeGen.ProjectService
+            .ResolveSqliteConnectionString(connectionString, projectPath, project.ProjectName);
         return connectionString.Contains("Pooling=", StringComparison.OrdinalIgnoreCase)
             ? connectionString
             : connectionString.TrimEnd(';') + ";Pooling=False;";

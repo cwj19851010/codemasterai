@@ -44,6 +44,20 @@ public sealed class ProjectChangeSetPrimaryKeyRepairTests
     }
 
     [Fact]
+    public void Promoted_key_uses_the_long_type_the_implicit_key_implies()
+    {
+        // A promoted Id left as string would make every FK pointing at it look mismatched, and the
+        // foreign-key repair would then align those FKs to string instead of long.
+        var id = new CreateEntityFieldProposal { Name = "Id", DataType = "string", MaxLength = 64 };
+        var proposal = Proposal(Entity("Order", hasPrimaryKey: true, id));
+
+        ProjectChangeSetIssueRepairs.RepairImplicitPrimaryKeys(proposal);
+
+        Assert.Equal("long", id.DataType);
+        Assert.Null(id.MaxLength);
+    }
+
+    [Fact]
     public void Leaves_an_explicitly_flagged_key_alone()
     {
         var explicitKey = Field("Code", isPrimaryKey: true);

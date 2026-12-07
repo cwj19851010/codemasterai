@@ -18,6 +18,9 @@ namespace CodeMaster.Application.Services.CodeGen;
 [DynamicApiPermission(requirePermission: true)]
 public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMetadataObserver
 {
+    /// <summary>Default scaffold applied when a page is created with neither a layout nor a preset.</summary>
+    private const string DefaultLayoutPresetKey = "query-list";
+
     private static readonly Regex PageKeyPattern = new("^[A-Za-z][A-Za-z0-9_-]*$", RegexOptions.Compiled);
     private static readonly Regex ComponentIdPattern = new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled);
     private static readonly Regex ParameterReferencePattern = new(
@@ -138,6 +141,15 @@ public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMet
             DefinitionVersion = 1,
             SchemaVersion = "1"
         };
+
+        // A page that starts from a preset (explicit or the default scaffold) has an empty
+        // table waiting for fields. Opt its container bindings in so the scaffold gets filled
+        // on save. Pages with a hand-written layout keep the caller's flag untouched.
+        if (string.IsNullOrWhiteSpace(input.LayoutJson))
+        {
+            foreach (var binding in input.Bindings.Where(item => item.BindingRole is PageBindingRole.Table or PageBindingRole.Form or PageBindingRole.Detail))
+                binding.AutoIncludeNewFields = true;
+        }
 
         await SavePageGraphAsync(page, input.DataSources, input.Bindings, isNew: true);
         return page.Id;
@@ -537,6 +549,7 @@ public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMet
         var sources = await MaterializeSourcesAsync(page, sourceInputs);
         ComplexPageEventContract.Validate(layout, sources.Select(item => item.SourceKey).ToArray());
         var bindings = await MaterializeBindingsAsync(page, sources, bindingInputs, layout);
+        await SeedEmptyTableBindingsAsync(page.Id, layout, sources, bindings);
         var projectSourceBindings = MaterializeProjectSourceBindings(page, sources);
         page.LayoutJson = layout.ToJson();
         var dependencies = await BuildDependenciesAsync(page.Id, page.ProjectId, sources, bindings);
@@ -737,6 +750,87 @@ public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMet
             throw new NotSupportedException($"OpenAPI data source {source.SourceKey} must place its route parameter at the final path segment.");
     }
 
+    /// <summary>
+    /// A Table binding whose node has no columns yet is a scaffold (for example the query-list
+    /// preset). Fill it with one column per business field of the source entity so a newly
+    /// created page is usable right after saving. Tables that already contain columns are
+    /// deliberate designs and are left untouched.
+    /// </summary>
+    private async Task SeedEmptyTableBindingsAsync(
+        long pageId,
+        PageLayoutTree layout,
+        IReadOnlyList<PageDataSource> sources,
+        List<PageComponentBinding> bindings)
+    {
+        var sourceById = sources.ToDictionary(item => item.Id);
+        foreach (var table in bindings.Where(item =>
+                     item.BindingRole == PageBindingRole.Table && item.AutoIncludeNewFields).ToList())
+        {
+            if (!sourceById.TryGetValue(table.DataSourceId, out var source) || !source.EntityId.HasValue)
+                continue;
+            var node = layout.Find(table.ComponentId);
+            if (node == null || node.Children.Count > 0)
+                continue;
+
+            var fields = await _db.Queryable<EntityField>()
+                .ClearFilter()
+                .Where(item => item.ModuleEntityId == source.EntityId.Value &&
+                               !item.IsDeleted &&
+                               !item.IsSystemField)
+                .OrderBy(item => item.Id)
+                .ToListAsync();
+            if (fields.Count == 0)
+                continue;
+
+            var alreadyBound = bindings
+                .Where(item => item.BindingRole == PageBindingRole.Column && item.FieldId.HasValue)
+                .Select(item => item.FieldId!.Value)
+                .ToHashSet();
+
+            foreach (var field in fields)
+            {
+                if (alreadyBound.Contains(field.Id))
+                    continue;
+                var name = ToCamelCase(field.Name);
+                var componentId = $"{table.ComponentId}_{name}_{field.Id}";
+                var bindingId = $"binding_{componentId}";
+                var column = PageLayoutNode.Create("table-column", componentId, PageNodeOrigin.Generated);
+                column.Props["prop"] = name;
+                column.Props["label"] = string.IsNullOrWhiteSpace(field.Description) ? field.Name : field.Description.Trim();
+                column.DataSourceId = source.Id;
+                node.Children.Add(column);
+                layout.BindField(componentId, field.Id, bindingId);
+
+                bindings.Add(new PageComponentBinding
+                {
+                    Id = YitIdHelper.NextId(),
+                    CreateBy = "CodeMaster",
+                    UpdateUserId = 0,
+                    PageId = pageId,
+                    ComponentId = componentId,
+                    BindingId = bindingId,
+                    GeneratedGenId = $"gen_binding_{bindingId}",
+                    DataSourceId = source.Id,
+                    FieldId = field.Id,
+                    BindingRole = PageBindingRole.Column,
+                    BindingStatus = PageBindingStatus.Active,
+                    SyncMode = PageSyncMode.Auto,
+                    PropsJson = "{}",
+                    Origin = PageNodeOrigin.Generated,
+                    LastKnownPath = field.Name
+                });
+                alreadyBound.Add(field.Id);
+            }
+        }
+    }
+
+    private static string ToCamelCase(string value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return "value";
+        return char.ToLowerInvariant(trimmed[0]) + trimmed[1..];
+    }
+
     private async Task<List<PageComponentBinding>> MaterializeBindingsAsync(
         ProjectPage page,
         IReadOnlyList<PageDataSource> sources,
@@ -750,6 +844,15 @@ public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMet
                 ? sources.FirstOrDefault(item => item.Id == input.DataSourceId.Value)
                 : sources.FirstOrDefault(item => string.Equals(item.SourceKey, input.DataSourceKey, StringComparison.OrdinalIgnoreCase));
             if (source == null) throw new InvalidOperationException($"绑定引用的数据源不存在：{input.DataSourceKey ?? input.DataSourceId?.ToString()}");
+
+            // The Agent compiles a plan before the metadata exists, so a generated binding can only
+            // carry a field name. Resolve it here; a name that cannot be resolved drops just this
+            // binding instead of failing the whole page.
+            if (!input.FieldId.HasValue && !string.IsNullOrWhiteSpace(input.FieldName))
+                input.FieldId = await ResolveFieldIdByNameAsync(source, input.FieldName);
+            if (!input.FieldId.HasValue && RequiresFieldBinding(input.BindingRole))
+                continue;
+
             var layoutNode = layout.Find(input.ComponentId.Trim())
                 ?? throw new InvalidOperationException($"Binding component '{input.ComponentId}' does not exist in the layout tree.");
             if (input.FieldId.HasValue)
@@ -801,6 +904,27 @@ public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMet
         }
         return result;
     }
+
+    /// <summary>
+    /// Resolves a binding's field name against the data source entity. Comparison is done in
+    /// memory so it stays case-insensitive on every provider.
+    /// </summary>
+    private async Task<long?> ResolveFieldIdByNameAsync(PageDataSource source, string fieldName)
+    {
+        if (!source.EntityId.HasValue) return null;
+        var normalized = fieldName.Trim();
+        if (normalized.Length == 0) return null;
+        var fields = await _db.Queryable<EntityField>()
+            .ClearFilter()
+            .Where(item => item.ModuleEntityId == source.EntityId.Value && !item.IsDeleted)
+            .ToListAsync();
+        return fields
+            .FirstOrDefault(item => string.Equals(item.Name, normalized, StringComparison.OrdinalIgnoreCase))?.Id;
+    }
+
+    /// <summary>Binding roles that cannot work without a concrete field.</summary>
+    private static bool RequiresFieldBinding(PageBindingRole role)
+        => role is PageBindingRole.Column or PageBindingRole.Field or PageBindingRole.Detail or PageBindingRole.Options;
 
     private async Task<List<PageEntityDependency>> BuildDependenciesAsync(
         long pageId,
@@ -1251,6 +1375,12 @@ public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMet
         return "/" + normalized.Trim('/');
     }
 
+    /// <summary>
+    /// Resolves the starting layout. An explicit tree wins, then an explicit preset, and finally
+    /// the default scaffold preset — a page created with neither used to start from an empty root,
+    /// which is why every generated complex page was blank. Picking "blank" explicitly still gives
+    /// an empty canvas.
+    /// </summary>
     private async Task<string> ResolveLayoutJsonAsync(long? presetId, string? layoutJson)
     {
         if (!string.IsNullOrWhiteSpace(layoutJson))
@@ -1265,7 +1395,14 @@ public sealed class ProjectPageService : IProjectPageService, ICodeGenerationMet
             ValidateLayoutJson(preset.LayoutJson);
             return preset.LayoutJson;
         }
-        return "{\"version\":1,\"root\":{\"type\":\"page\",\"componentId\":\"page_root\",\"children\":[]}}";
+
+        var scaffold = await _db.Queryable<PageLayoutPreset>()
+            .Where(item => item.PresetKey == DefaultLayoutPresetKey && !item.IsDeleted)
+            .FirstAsync();
+        if (scaffold == null)
+            return "{\"version\":1,\"root\":{\"type\":\"page\",\"componentId\":\"page_root\",\"children\":[]}}";
+        ValidateLayoutJson(scaffold.LayoutJson);
+        return scaffold.LayoutJson;
     }
 
     private static void ValidateLayoutJson(string? json)

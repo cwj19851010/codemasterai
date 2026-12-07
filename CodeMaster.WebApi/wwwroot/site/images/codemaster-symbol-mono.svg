@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">CodeMaster monochrome symbol</title>
+  <desc id="desc">CodeMaster 代码括号与终端光标组成的品牌标志</desc>
+  <g transform="">
+    <path d="M24 10 L7 32 L24 54 L30 48 L19 32 L30 16 Z" fill="#0F172A"/>
+    <path d="M40 10 L57 32 L40 54 L34 48 L45 32 L34 16 Z" fill="#0F172A"/>
+    <path d="M35 17 H41 L33 47 H27 Z" fill="#0F172A"/>
+  </g>
+</svg>

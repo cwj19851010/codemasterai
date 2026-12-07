@@ -60,6 +60,7 @@
       "CodeMaster.Core/Authorization/PermissionAttribute.cs",
       "CodeMaster.Core/Common/ApiResponse.cs",
       "CodeMaster.Core/Configuration/CacheOptions.cs",
+      "CodeMaster.Core/Configuration/SqliteConnectionStringResolver.cs",
       "CodeMaster.Core/Data/DataFilter.cs",
       "CodeMaster.Core/Data/DataFilters.cs",
       "CodeMaster.Core/Data/IDataFilter.cs",

@@ -108,7 +108,7 @@
                 {{ formatDateTime(row.createTime) }}
               </template>
           </el-table-column>
-          <el-table-column :label="$t('actions')" width="550" fixed="right">
+          <el-table-column :label="$t('actions')" width="620" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="handleView(row)" v-permission="'codegen:project:view'">
                 {{ $t('view') }}
@@ -177,6 +177,17 @@
                 @click="handleBuild(row)"
                 v-permission="'codegen:project:build'">
                 编译
+              </el-button>
+
+              <!-- 重置测试数据：清掉 Agent 会话/计划/任务与派生的模块、实体、字段、视图等，
+                   保留项目记录和磁盘上的解决方案，回到「刚初始化」的状态 -->
+              <el-button
+                link
+                type="warning"
+                :loading="resettingMap[row.id]"
+                @click="handleResetTestData(row)"
+                v-permission="'codegen:project:delete'">
+                重置数据
               </el-button>
 
               <el-button link type="danger" @click="handleDelete(row)" v-permission="'codegen:project:delete'">
@@ -331,7 +342,8 @@ import {
   initializeStep9,
   initializeStep10,
   initializeStep11,
-  getInitializationState
+  getInitializationState,
+  resetTestData
 } from '@/api/codegen/project'
 import { isInClient, clientInitializeProject } from '@/utils/jsbridge'
 import { getClientInitializeData } from '@/api/codegen/project'
@@ -363,6 +375,7 @@ const startingMap = ref({})    // key=项目ID，value=true表示正在启动
 const stoppingMap = ref({})    // key=项目ID，value=true表示正在停止
 const migratingMap = ref({})   // key=项目ID，value=true表示正在迁移
 const buildingMap = ref({})    // key=项目ID，value=true表示正在编译
+const resettingMap = ref({})   // key=项目ID，value=true表示正在重置测试数据
 // 一键生成：菜单 → 代码（前后端）→ 多语言。故意不做编译检查，需要验证请手动运行或点「编译」。
 const oneClickMap = ref({})    // key=项目ID，value=true表示正在一键生成
 const oneClickVisible = ref(false)
@@ -811,6 +824,47 @@ const handleDelete = async (row) => {
     if (error !== 'cancel') {
       ElMessage.error(t('delete_failed'))
     }
+  }
+}
+
+/**
+ * 重置测试数据：把项目打回「刚初始化」的状态，方便反复重跑 Agent。
+ * 只删平台元数据，项目记录与磁盘上的解决方案都保留。
+ */
+const handleResetTestData = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      `将删除「${row.projectName}」下所有 Agent 会话、计划、任务，模块/实体/字段/关系/视图/页面/数据源等设计数据，` +
+      '以及磁盘上对应的生成代码切片、生成库里的业务菜单树。\n\n' +
+      '项目记录、框架代码、手写过的代码和生成库的业务数据表都会保留，项目仍是「已初始化」。\n' +
+      '此操作不可撤销，重置后请新开一个会话再试。',
+      '重置测试数据',
+      {
+        confirmButtonText: '确认重置',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+  } catch {
+    return
+  }
+
+  resettingMap.value[row.id] = true
+  try {
+    const result = await resetTestData(row.id)
+    const deleted = result?.deletedRows ?? 0
+    const files = result?.deletedCodeFiles ?? 0
+    const menus = result?.deletedGeneratedMenus ?? 0
+    ElMessage.success(`已清理 ${deleted} 行元数据、${files} 个生成文件、${menus} 个业务菜单，请新开会话重试`)
+    const warnings = result?.warnings || []
+    if (warnings.length) {
+      ElMessage.warning(warnings.join('；'))
+    }
+    getList()
+  } catch (error) {
+    ElMessage.error(`重置失败：${error.message || ''}`)
+  } finally {
+    resettingMap.value[row.id] = false
   }
 }
 

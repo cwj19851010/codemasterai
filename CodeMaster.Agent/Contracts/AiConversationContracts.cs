@@ -319,7 +319,7 @@ public sealed class CreateEntityFieldProposal
     public string Description { get; set; } = string.Empty;
     [Description("Long-form field semantics for Agent analysis and documentation. Explain business meaning, units, value rules, relations, and constraints. It is not rendered as a field label.")]
     public string? BusinessDescription { get; set; }
-    [Description("C# data type. Prefer canonical names such as string, int, long, decimal, bool, DateTime, DateOnly, DateTimeOffset, Guid. Use FormControlType=datetime for the UI control; do not use it as the C# type name.")]
+    [Description("C# data type. Prefer canonical names such as string, int, long, decimal, bool, DateTime, DateOnly, DateTimeOffset, Guid. A foreign-key field must repeat the type of the primary key it points at; CodeMaster keys are long, so an FK is long, never string. Use FormControlType=datetime for the UI control; do not use it as the C# type name.")]
     public string DataType { get; set; } = "string";
     public bool IsNullable { get; set; }
     public int? MaxLength { get; set; }
@@ -540,7 +540,7 @@ public sealed class UpdateEntityFieldProposal
     public string? Description { get; set; }
     [Description("New long-form field semantics. Omit to preserve the current value; use an empty string to clear it.")]
     public string? BusinessDescription { get; set; }
-    [Description("C# data type. Prefer canonical names such as string, int, long, decimal, bool, DateTime, DateOnly, DateTimeOffset, Guid.")]
+    [Description("C# data type. Prefer canonical names such as string, int, long, decimal, bool, DateTime, DateOnly, DateTimeOffset, Guid. A foreign-key field must repeat the type of the primary key it points at; CodeMaster keys are long, so an FK is long, never string.")]
     public string? DataType { get; set; }
     public bool? IsNullable { get; set; }
     public int? MaxLength { get; set; }

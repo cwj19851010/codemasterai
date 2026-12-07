@@ -153,6 +153,15 @@ public class CreatePageComponentBindingDto
     public string? DataSourceKey { get; set; }
     public long? DataSourceId { get; set; }
     public long? FieldId { get; set; }
+
+    /// <summary>
+    /// Field technical name. Used when <see cref="FieldId"/> is unknown — the Agent compiles a
+    /// plan before the metadata exists, so it can only name the field. Resolution happens against
+    /// the binding's data source entity; an unresolvable name drops the binding instead of failing
+    /// the whole page.
+    /// </summary>
+    public string? FieldName { get; set; }
+
     public PageBindingRole BindingRole { get; set; } = PageBindingRole.Container;
     public PageBindingStatus BindingStatus { get; set; } = PageBindingStatus.Active;
     public PageSyncMode SyncMode { get; set; } = PageSyncMode.Auto;

@@ -17,10 +17,12 @@ namespace CodeMaster.WebApi.Controllers.CodeGen;
 public class ProjectController : ControllerBase
 {
     private readonly IProjectService _projectService;
+    private readonly IProjectTestDataResetService _resetService;
 
-    public ProjectController(IProjectService projectService)
+    public ProjectController(IProjectService projectService, IProjectTestDataResetService resetService)
     {
         _projectService = projectService;
+        _resetService = resetService;
     }
 
     /// <summary>
@@ -109,6 +111,30 @@ public class ProjectController : ControllerBase
         catch (Exception ex)
         {
             return BadRequest(ApiResponse<int>.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// 把项目重置回「刚初始化」的状态。
+    /// </summary>
+    /// <remarks>
+    /// 清掉 Agent 的会话/计划/任务，以及由它们派生的模块、实体、字段、关系、视图、页面、数据源等元数据；
+    /// <c>sys_project</c> 记录和磁盘上的解决方案都保留，所以不用重新初始化就能重跑 Agent。
+    /// 只删平台元数据，生成项目自己的数据库（SQLite/MySQL 等）不动。
+    /// </remarks>
+    [HttpPost("{id}/reset-test-data")]
+    public async Task<IActionResult> ResetTestData(long id)
+    {
+        try
+        {
+            var result = await _resetService.ResetAsync(id);
+            return Ok(ApiResponse<ProjectResetResultDto>.Success(
+                result,
+                $"已清理 {result.DeletedRows} 行，项目保持在初始化完成状态"));
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(ApiResponse<ProjectResetResultDto>.Fail(ex.Message));
         }
     }
 

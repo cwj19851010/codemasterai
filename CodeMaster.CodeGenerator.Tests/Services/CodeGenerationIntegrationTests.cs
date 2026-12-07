@@ -1477,6 +1477,104 @@ public class CodeGenerationIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task ChildDictCard_OnAddPage_ExportsGetDictLabelHelper()
+    {
+        const string emptyScript = "{\"imports\":[],\"uses\":[],\"refs\":[],\"reactives\":[],\"functions\":[],\"hooks\":[],\"computed\":[],\"watches\":[]}";
+        const long moduleId = 411;
+        const long orderId = 412;
+        const long orderItemId = 413;
+
+        _db.Insertable(new ProjectModule
+        {
+            Id = moduleId,
+            ProjectId = 1,
+            ModuleName = "OrderManagement",
+            ModuleDescription = "Order management",
+            Icon = "folder",
+            RoutePath = "/order",
+            LastSyncTime = DateTime.UtcNow,
+            Remark = string.Empty,
+            CreateBy = "test",
+            UpdateUserId = 0
+        }).ExecuteCommand();
+
+        _db.Insertable(new[]
+        {
+            new ModuleEntity
+            {
+                Id = orderId, ProjectId = 1, ModuleId = moduleId, Name = "Order",
+                Description = "Order", TableName = "orders", GenerateFrontend = true,
+                CreateBy = "test", UpdateUserId = 0
+            },
+            new ModuleEntity
+            {
+                Id = orderItemId, ProjectId = 1, ModuleId = moduleId, Name = "OrderItem",
+                Description = "Order item", TableName = "order_items", GenerateFrontend = true,
+                IsChildTable = true, CreateBy = "test", UpdateUserId = 0
+            }
+        }).ExecuteCommand();
+
+        _db.Insertable(new EntityField
+        {
+            Id = 414,
+            ModuleEntityId = orderItemId,
+            Name = "Status",
+            Description = "Status",
+            DataType = "string",
+            FormControlType = "select",
+            SelectDataSource = "dict",
+            SelectOptions = "order_status",
+            ShowInList = true,
+            CreateBy = "test",
+            UpdateUserId = 0
+        }).ExecuteCommand();
+
+        _db.Insertable(new OneToManyRelation
+        {
+            Id = 415,
+            ModuleEntityId = orderId,
+            MasterField = "Id",
+            ChildEntityId = orderItemId,
+            ChildEntityName = "OrderItem",
+            ChildForeignKey = "OrderId",
+            OrderNum = 1,
+            CreateBy = "test",
+            UpdateUserId = 0
+        }).ExecuteCommand();
+
+        _db.Insertable(new SysFieldControlTemplate
+        {
+            Id = 416,
+            ControlType = "table-column",
+            PageSection = "list",
+            HtmlContent = "<el-table-column [field.prop] :label=\"$t('[field.labelKey]')\" />",
+            ScriptSections = emptyScript,
+            Sort = 1,
+            CreateBy = "test",
+            UpdateUserId = 0
+        }).ExecuteCommand();
+
+        _db.Insertable(new SysChildTemplate
+        {
+            Id = 417,
+            PageType = "add",
+            ChildType = "card",
+            HtmlContent = "<el-table>[relation.tableColumns]</el-table>",
+            ScriptSections = emptyScript,
+            Sort = 1,
+            CreateBy = "test",
+            UpdateUserId = 0
+        }).ExecuteCommand();
+
+        var generator = new TemplateCodeGenerator(_db);
+        var add = await generator.GeneratePageAsync(orderId, "add", "TestAutomationProject", "OrderManagement");
+
+        Assert.Contains("getDictLabel(scope.row.status, statusOptions)", add.VueContent);
+        Assert.Contains("const getDictLabel = (val, options) =>", add.MainScriptContent);
+        Assert.Contains("getDictLabel", add.VueImportLine);
+    }
+
+    [Fact]
     public async Task Test_Computed_And_Aggregate_Fields_Generate_Auto_Calc_Scripts()
     {
         const string emptyScript = "{\"imports\":[],\"uses\":[],\"refs\":[],\"reactives\":[],\"functions\":[],\"hooks\":[],\"computed\":[],\"watches\":[]}";
@@ -2481,6 +2579,53 @@ public class CodeGenerationIntegrationTests : IDisposable
         Assert.True(await service.GenerateProjectIncrementalCodeAsync(new CodeMaster.Application.Dtos.CodeGen.ProjectCodeGenerationDto { ProjectId = project.Id }));
         foreach (var (relative, content) in vueSnapshot)
             Assert.Equal(content, File.ReadAllText(Path.Combine(viewPath, relative)));
+    }
+
+    [Fact]
+    public async Task NormalizeModuleLandingEntities_PromotesCrossModuleChildren_WhenTheModuleHasNoPage()
+    {
+        const long projectId = 910001;
+        const long engineeringModule = 920001;
+        const long financeModule = 920002;
+
+        _db.Insertable(new Project
+        {
+            Id = projectId, ProjectName = "LandingDemo", DisplayName = "LandingDemo",
+            ProjectPath = _tempProjectPath, CreateBy = "test", UpdateUserId = 0
+        }).ExecuteCommand();
+        _db.Insertable(new[]
+        {
+            new ProjectModule { Id = engineeringModule, ProjectId = projectId, ModuleName = "Engineering", ModuleDescription = "工程管理", Icon = "", Remark = "", RoutePath = "/engineering", CreateBy = "test", UpdateUserId = 0 },
+            new ProjectModule { Id = financeModule, ProjectId = projectId, ModuleName = "Finance", ModuleDescription = "财务管理", Icon = "", Remark = "", RoutePath = "/finance", CreateBy = "test", UpdateUserId = 0 }
+        }).ExecuteCommand();
+        _db.Insertable(new[]
+        {
+            new ModuleEntity { Id = 930001, ProjectId = projectId, ModuleId = engineeringModule, Name = "Project", HasPrimaryKey = true, GenerateFrontend = true, CreateBy = "test", UpdateUserId = 0 },
+            new ModuleEntity { Id = 930002, ProjectId = projectId, ModuleId = engineeringModule, Name = "PurchaseContract", HasPrimaryKey = true, GenerateFrontend = true, IsChildTable = true, CreateBy = "test", UpdateUserId = 0 },
+            new ModuleEntity { Id = 930003, ProjectId = projectId, ModuleId = financeModule, Name = "PaymentBill", HasPrimaryKey = true, GenerateFrontend = true, IsChildTable = true, CreateBy = "test", UpdateUserId = 0 },
+            new ModuleEntity { Id = 930004, ProjectId = projectId, ModuleId = financeModule, Name = "PaymentBillItem", HasPrimaryKey = true, GenerateFrontend = true, IsChildTable = true, CreateBy = "test", UpdateUserId = 0 }
+        }).ExecuteCommand();
+        _db.Insertable(new[]
+        {
+            new OneToManyRelation { Id = 940001, ModuleEntityId = 930001, MasterField = "Id", ChildEntityId = 930002, ChildEntityName = "PurchaseContract", ChildForeignKey = "ProjectId", CreateBy = "test", UpdateUserId = 0 },
+            new OneToManyRelation { Id = 940002, ModuleEntityId = 930001, MasterField = "Id", ChildEntityId = 930003, ChildEntityName = "PaymentBill", ChildForeignKey = "ProjectId", CreateBy = "test", UpdateUserId = 0 },
+            new OneToManyRelation { Id = 940003, ModuleEntityId = 930003, MasterField = "Id", ChildEntityId = 930004, ChildEntityName = "PaymentBillItem", ChildForeignKey = "PaymentBillId", CreateBy = "test", UpdateUserId = 0 }
+        }).ExecuteCommand();
+
+        var service = new ModuleEntityService(new DummyModuleEntityRepository(), new DummyExcelService(), _db, null);
+
+        var repairs = await service.NormalizeModuleLandingEntitiesAsync(projectId);
+
+        // 同模块子表保持子表；跨模块子表提升为独立页面；它自己的明细仍然是子表。
+        Assert.True(_db.Queryable<ModuleEntity>().InSingle(930002)!.IsChildTable);
+        Assert.False(_db.Queryable<ModuleEntity>().InSingle(930003)!.IsChildTable);
+        Assert.True(_db.Queryable<ModuleEntity>().InSingle(930004)!.IsChildTable);
+        var repair = Assert.Single(repairs);
+        Assert.Contains("PaymentBill", repair, StringComparison.Ordinal);
+        Assert.Contains("Finance", repair, StringComparison.Ordinal);
+
+        // 幂等：第二次没有可修复项。
+        Assert.Empty(await service.NormalizeModuleLandingEntitiesAsync(projectId));
     }
 
     public void Dispose()

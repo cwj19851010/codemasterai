@@ -24,6 +24,7 @@ using Microsoft.AspNetCore.SignalR;
 using CodeMaster.Infrastructure.Caching.Extensions;
 using CodeMaster.Infrastructure.SignalR;
 using CodeMaster.Core.Repositories;
+using CodeMaster.Core.Configuration;
 using Microsoft.Extensions.FileProviders;
 using CodeMaster.Agent.Extensions;
 
@@ -213,15 +214,17 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException($"Missing configuration: ConnectionStrings:DefaultConnection. ContentRoot={builder.Environment.ContentRootPath}, Environment={builder.Environment.EnvironmentName}, appsettings.json exists={File.Exists(Path.Combine(builder.Environment.ContentRootPath, "appsettings.json"))}");
 }
 
-// SQLite 的相对路径按进程工作目录解析，启动时把实际文件路径打出来，避免连错库
+// SQLite 的相对路径不按进程工作目录解析，而是按项目根目录解析：
+// 生成项目约定 Data Source=..\..\Database\{库文件名}.db，WebApi 与 Migrator
+// 必须落到同一个文件上。绝对路径原样保留，裸文件名兼容老项目。
 if (!string.IsNullOrWhiteSpace(dbProvider) && dbProvider.Contains("Sqlite", StringComparison.OrdinalIgnoreCase))
 {
-    var dataSourceMatch = System.Text.RegularExpressions.Regex.Match(connectionString, @"Data\s*Source\s*=\s*([^;]+)");
-    if (dataSourceMatch.Success)
+    var rawDataSource = SqliteConnectionStringResolver.TryGetDataSource(connectionString);
+    var resolvedConnectionString = SqliteConnectionStringResolver.Resolve(connectionString);
+    if (!string.Equals(resolvedConnectionString, connectionString, StringComparison.Ordinal))
     {
-        var rawPath = dataSourceMatch.Groups[1].Value.Trim();
-        var resolvedPath = Path.IsPathRooted(rawPath) ? rawPath : Path.GetFullPath(rawPath);
-        Console.WriteLine($"[Sqlite] 数据库文件: {rawPath} -> {resolvedPath}");
+        Console.WriteLine($"[Sqlite] 数据库文件: {rawDataSource} -> {SqliteConnectionStringResolver.TryGetDataSource(resolvedConnectionString)}");
+        connectionString = resolvedConnectionString;
     }
 }
 

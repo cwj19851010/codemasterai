@@ -1,6 +1,7 @@
 ﻿using CodeMaster.Application.Dtos.CodeGen;
 using CodeMaster.Application.Services.CodeGen;
 using CodeMaster.Core.DynamicApi;
+using CodeMaster.Core.Enums;
 using CodeMaster.Domain.Entities.CodeGen;
 using CodeMaster.Infrastructure.DynamicApi;
 using CodeMaster.Domain.Entities.System;
@@ -89,6 +90,126 @@ public class ProjectPageServiceTests : IDisposable
             UpdateUserId = 0
         }).ExecuteCommand();
         _service = new ProjectPageService(_db);
+    }
+
+    [Fact]
+    public async Task CreatePage_without_layout_uses_query_list_scaffold_and_fills_table_columns()
+    {
+        await _db.Insertable(new PageLayoutPreset
+        {
+            Id = 6,
+            PresetKey = "query-list",
+            PresetName = "Query list",
+            LayoutJson = """
+                {"version":1,"root":{"type":"page","componentId":"page_root","children":[
+                  {"type":"row","componentId":"query_row","children":[{"type":"column","componentId":"query_column","span":24,"children":[{"type":"search","componentId":"query_panel","children":[]}]}]},
+                  {"type":"row","componentId":"list_row","children":[{"type":"column","componentId":"list_column","span":24,"children":[{"type":"table","componentId":"result_table","children":[]},{"type":"pagination","componentId":"result_pagination","children":[]}]}]}
+                ]}}
+                """,
+            Sort = 2,
+            CreateBy = "test",
+            UpdateUserId = 0
+        }).ExecuteCommandAsync();
+
+        var id = await _service.CreateAsync(new CreateProjectPageDto
+        {
+            ProjectId = 1,
+            ModuleId = 2,
+            PageKey = "scaffold-list",
+            PageName = "Scaffold list",
+            RoutePath = "/sales/scaffold-list",
+            DataSources =
+            {
+                new CreatePageDataSourceDto
+                {
+                    SourceKey = "orders",
+                    SourceType = PageDataSourceType.EntityService,
+                    EntityId = 3,
+                    ServiceName = "OrderService",
+                    MethodName = "GetListAsync",
+                    DtoName = "OrderDto",
+                    DataShape = PageDataShape.Collection,
+                    ParamsJson = "{}"
+                }
+            },
+            Bindings =
+            {
+                new CreatePageComponentBindingDto
+                {
+                    ComponentId = "result_table",
+                    DataSourceKey = "orders",
+                    BindingRole = PageBindingRole.Table
+                }
+            }
+        });
+
+        var page = await _service.GetByIdAsync(id);
+        Assert.NotNull(page);
+        var layout = PageLayoutTree.Parse(page!.LayoutJson);
+        Assert.NotNull(layout.Find("query_panel"));
+        Assert.NotNull(layout.Find("result_pagination"));
+        var table = layout.Require("result_table");
+        var column = Assert.Single(table.Children);
+        Assert.Equal("table-column", column.Type);
+        Assert.Equal("customerName", column.Props["prop"]);
+        Assert.Equal("Customer name", column.Props["label"]);
+        Assert.Contains(page.Bindings, item => item.BindingRole == PageBindingRole.Column && item.FieldId == 4);
+
+        var generated = await new ComplexPageGenerationService(_db, _service).GenerateAsync(id);
+        Assert.True(generated.Success, generated.Error);
+        var vue = await File.ReadAllTextAsync(generated.VuePath);
+        Assert.Contains("<el-table", vue);
+        Assert.Contains("<el-table-column", vue);
+        Assert.Contains("customerName", vue);
+        Assert.Contains("<el-pagination", vue);
+    }
+
+    [Fact]
+    public async Task CreatePage_resolves_binding_field_name_to_field_id()
+    {
+        var id = await _service.CreateAsync(new CreateProjectPageDto
+        {
+            ProjectId = 1,
+            ModuleId = 2,
+            PageKey = "field-name-list",
+            PageName = "Field name list",
+            RoutePath = "/sales/field-name-list",
+            LayoutJson = """
+                {"version":1,"root":{"type":"page","componentId":"page_root","children":[
+                  {"type":"table","componentId":"result_table","children":[{"type":"table-column","componentId":"name_column","children":[]}]}
+                ]}}
+                """,
+            DataSources =
+            {
+                new CreatePageDataSourceDto
+                {
+                    SourceKey = "orders",
+                    SourceType = PageDataSourceType.EntityService,
+                    EntityId = 3,
+                    ServiceName = "OrderService",
+                    MethodName = "GetListAsync",
+                    DtoName = "OrderDto",
+                    DataShape = PageDataShape.Collection,
+                    ParamsJson = "{}"
+                }
+            },
+            Bindings =
+            {
+                new CreatePageComponentBindingDto { ComponentId = "result_table", DataSourceKey = "orders", BindingRole = PageBindingRole.Table },
+                new CreatePageComponentBindingDto
+                {
+                    ComponentId = "name_column",
+                    DataSourceKey = "orders",
+                    BindingRole = PageBindingRole.Column,
+                    FieldName = "CustomerName"
+                }
+            }
+        });
+
+        var page = await _service.GetByIdAsync(id);
+        Assert.NotNull(page);
+        var column = Assert.Single(page!.Bindings.Where(item => item.BindingRole == PageBindingRole.Column));
+        Assert.Equal(4, column.FieldId);
     }
 
     [Fact]
@@ -2163,6 +2284,95 @@ public class ProjectPageServiceTests : IDisposable
         Assert.Contains("reloadComplexPageDataSource", autoScript);
         Assert.Contains("el-table", vue);
         Assert.Contains("el-descriptions", vue);
+    }
+
+    [Fact]
+    public async Task GeneratePage_WritesComplexPageMenuIntoGeneratedProjectAndUpdatesItIdempotently()
+    {
+        var root = Path.Combine(CodeMasterTestPaths.Root, $"complex_menu_{Guid.NewGuid():N}");
+        var databaseDirectory = Path.Combine(root, "Database");
+        Directory.CreateDirectory(databaseDirectory);
+        var databasePath = Path.Combine(databaseDirectory, "menu-test.db");
+        using var generatedDb = new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={databasePath};Mode=ReadWriteCreate;",
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+            ConfigureExternalServices = SqlSugarSetup.GetConfigureExternalServices(DbType.Sqlite)
+        });
+        generatedDb.CodeFirst.InitTables(typeof(SysMenu));
+
+        await _db.Updateable<Project>()
+            .SetColumns(item => new Project
+            {
+                ProjectPath = Path.Combine(root, "ComplexPageProject"),
+                DatabaseType = DatabaseType.SQLite,
+                ConnectionString = @"Data Source=..\..\Database\menu-test.db"
+            })
+            .Where(item => item.Id == 1)
+            .ExecuteCommandAsync();
+
+        var vueRoot = Path.Combine(root, "ComplexPageProject", "ComplexPageProject.Vue");
+        var routerDir = Path.Combine(vueRoot, "src", "router");
+        Directory.CreateDirectory(routerDir);
+        var routerPath = Path.Combine(routerDir, "index.js");
+        await File.WriteAllTextAsync(routerPath, "export const constantRoutes = []\n");
+
+        var pageId = await _service.CreateAsync(new CreateProjectPageDto
+        {
+            ProjectId = 1,
+            ModuleId = 2,
+            PageKey = "profit-report",
+            PageName = "Profit report",
+            RoutePath = "/sales/profit-report",
+            OrderNum = 7,
+            LayoutJson = "{\"version\":1,\"root\":{\"type\":\"page\",\"componentId\":\"page_root\",\"children\":[]}}",
+            IsMenuSynced = true
+        });
+
+        var generator = new ComplexPageGenerationService(_db, _service);
+        var generated = await generator.GenerateAsync(pageId);
+        Assert.True(generated.Success, generated.Error);
+
+        var marker = ProjectModuleMenuPolicy.BuildComplexPageRemark(pageId);
+        var directories = await generatedDb.Queryable<SysMenu>()
+            .Where(item => item.Remark == ProjectModuleMenuPolicy.BuildRemark(2)).ToListAsync();
+        var directory = Assert.Single(directories);
+        Assert.Null(directory.ParentId);
+        Assert.Equal("M", directory.MenuType);
+        Assert.Equal("sales", directory.Path);
+        Assert.Equal("Layout", directory.Component);
+
+        var menus = await generatedDb.Queryable<SysMenu>().Where(item => item.Remark == marker).ToListAsync();
+        var menu = Assert.Single(menus);
+        Assert.Equal(directory.Id, menu.ParentId);
+        Assert.Equal("profit-report", menu.Path);
+        Assert.Equal("sales/profit-report/index", menu.Component);
+        Assert.Equal("Profit report", menu.MenuName);
+        Assert.Equal("Profit report", menu.TitleKey);
+        Assert.Equal(7, menu.OrderNum);
+        Assert.Equal("C", menu.MenuType);
+        Assert.False(menu.IsDeleted);
+        // The menu is the route source; a static router entry would register it twice.
+        Assert.DoesNotContain("sales/profit-report", await File.ReadAllTextAsync(routerPath));
+
+        await _db.Updateable<ProjectPage>()
+            .SetColumns(item => new ProjectPage { PageName = "Renamed profit", RoutePath = "/sales/renamed-profit" })
+            .Where(item => item.Id == pageId)
+            .ExecuteCommandAsync();
+        var regenerated = await generator.GenerateAsync(pageId);
+        Assert.True(regenerated.Success, regenerated.Error);
+
+        var after = await generatedDb.Queryable<SysMenu>().Where(item => item.Remark == marker).ToListAsync();
+        var updated = Assert.Single(after);
+        Assert.Equal(updated.Id, menu.Id);
+        Assert.Equal("Renamed profit", updated.MenuName);
+        Assert.Equal("renamed-profit", updated.Path);
+        Assert.Equal("sales/renamed-profit/index", updated.Component);
+        Assert.Equal(1, after.Count);
+        Assert.Single(await generatedDb.Queryable<SysMenu>()
+            .Where(item => item.Remark == ProjectModuleMenuPolicy.BuildRemark(2)).ToListAsync());
     }
 
     private ComplexPageAgentPlanningService CreatePlanningService() =>

@@ -99,6 +99,65 @@ public sealed class ViewSqlColumnRepairTests
         Assert.Single(outcome.Repairs);
     }
 
+    /// <summary>
+    /// The model copies the catalog's field name, not the physical column name. The table created by
+    /// the generated project's migration has <c>project_id</c>, so <c>pc.ProjectId</c> is a column
+    /// that does not exist and the view only fails at query time (SQLite resolves CREATE VIEW lazily).
+    /// </summary>
+    [Fact]
+    public void Rewrites_a_design_time_field_name_to_its_physical_column()
+    {
+        const string sql =
+            "SELECT pc.ProjectId, pc.ContractNo FROM material_procurement__purchase_contract pc";
+        var catalog = new List<ViewBuilderEntityDto>
+        {
+            new()
+            {
+                EntityId = 10,
+                EntityName = "PurchaseContract",
+                TableName = "material_procurement__purchase_contract",
+                Fields =
+                [
+                    Field(10, "Id", "id", "long"),
+                    Field(10, "ProjectId", "project_id", "long"),
+                    Field(10, "ContractNo", "contract_no", "string")
+                ]
+            }
+        };
+
+        var outcome = ViewSqlColumnRepair.Repair(sql, catalog);
+
+        Assert.Contains("pc.project_id", outcome.Sql, StringComparison.Ordinal);
+        Assert.Contains("pc.contract_no", outcome.Sql, StringComparison.Ordinal);
+        Assert.Equal(2, outcome.Repairs.Count);
+        Assert.All(outcome.Repairs, item => Assert.Contains("physical column", item, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A case-only difference is the same column in every supported provider, so rewriting it would
+    /// only add noise to the repair report.
+    /// </summary>
+    [Fact]
+    public void Leaves_a_case_only_column_difference_alone()
+    {
+        const string sql = "SELECT pc.Id FROM material_procurement__purchase_contract pc";
+        var catalog = new List<ViewBuilderEntityDto>
+        {
+            new()
+            {
+                EntityId = 10,
+                EntityName = "PurchaseContract",
+                TableName = "material_procurement__purchase_contract",
+                Fields = [Field(10, "Id", "id", "long")]
+            }
+        };
+
+        var outcome = ViewSqlColumnRepair.Repair(sql, catalog);
+
+        Assert.Equal(sql, outcome.Sql);
+        Assert.Empty(outcome.Repairs);
+    }
+
     private static List<ViewBuilderEntityDto> Catalog() =>
     [
         new()
@@ -217,5 +276,87 @@ public sealed class ViewSqlTableResolverPhysicalNameTests
         new() { ModuleEntityId = 1, Name = "Id", ColumnName = string.Empty },
         new() { ModuleEntityId = 1, Name = "SupplierName", ColumnName = string.Empty },
         new() { ModuleEntityId = 1, Name = "IsDeleted", ColumnName = string.Empty }
+    ];
+}
+
+/// <summary>
+/// Pins the resolver against the shape the business plan actually produces: the metadata table name
+/// is <c>ModuleName_EntityName</c> (single underscore, PascalCase) while the physical table is
+/// <c>module_name__entity_name</c> (double underscore, snake_case).
+/// </summary>
+/// <remarks>
+/// The FROM/JOIN in hand-written view SQL uses the physical name. Registering only
+/// <c>ModuleName_EntityName</c> leaves the alias unregistered, every qualified column keeps its
+/// design-time name, and the view is created successfully by SQLite — which resolves view bodies
+/// lazily — only to fail with <c>no such column: pc.ProjectId</c> on the first query.
+/// </remarks>
+public sealed class ViewSqlTableResolverModulePrefixedTableTests
+{
+    private const string ProfitSql =
+        "SELECT p.id AS Id, p.project_name AS ProjectName, " +
+        "COALESCE((SELECT SUM(r.total_amount) FROM material_procurement__material_receipt r " +
+        "INNER JOIN material_procurement__purchase_contract pc ON r.PurchaseContractId = pc.id " +
+        "WHERE pc.ProjectId = p.id), 0) AS MaterialCost, " +
+        "COALESCE((SELECT SUM(lc.total_amount) FROM labor_management__labor_contract lc " +
+        "WHERE lc.ProjectId = p.id), 0) AS LaborCost " +
+        "FROM project_basic__project p";
+
+    [Fact]
+    public void Resolves_columns_for_a_module_prefixed_physical_table()
+    {
+        var resolved = ViewSqlTableResolver.Resolve(ProfitSql, Entities(), Fields());
+
+        Assert.Contains("pc.project_id", resolved, StringComparison.Ordinal);
+        Assert.Contains("r.purchase_contract_id", resolved, StringComparison.Ordinal);
+        Assert.Contains("lc.project_id", resolved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Resolving_a_module_prefixed_sql_twice_changes_nothing()
+    {
+        var once = ViewSqlTableResolver.Resolve(ProfitSql, Entities(), Fields());
+
+        Assert.Equal(once, ViewSqlTableResolver.Resolve(once, Entities(), Fields()));
+    }
+
+    /// <summary>
+    /// The view definition is exported before the generation pass writes
+    /// <c>sys_module_entity.table_name</c>, so at that moment the mapping only knows
+    /// <c>ToSnakeCase(entity)</c>. The FROM already carries the final physical name
+    /// <c>module__entity</c>, which matched nothing — every qualified column kept its design-time
+    /// name and SQLite, which resolves view bodies lazily, only failed on the first query.
+    /// </summary>
+    [Fact]
+    public void Resolves_columns_when_the_entity_table_name_is_not_assigned_yet()
+    {
+        var unassigned = Entities()
+            .Select(item => new ModuleEntity { Id = item.Id, Name = item.Name, TableName = null })
+            .ToList();
+
+        var resolved = ViewSqlTableResolver.Resolve(ProfitSql, unassigned, Fields());
+
+        Assert.Contains("pc.project_id", resolved, StringComparison.Ordinal);
+        Assert.Contains("r.purchase_contract_id", resolved, StringComparison.Ordinal);
+        Assert.Contains("lc.project_id", resolved, StringComparison.Ordinal);
+    }
+
+    private static List<ModuleEntity> Entities() =>
+    [
+        new() { Id = 1, Name = "Project", TableName = "ProjectBasic_Project" },
+        new() { Id = 2, Name = "MaterialReceipt", TableName = "MaterialProcurement_MaterialReceipt" },
+        new() { Id = 3, Name = "PurchaseContract", TableName = "MaterialProcurement_PurchaseContract" },
+        new() { Id = 4, Name = "LaborContract", TableName = "LaborManagement_LaborContract" }
+    ];
+
+    private static List<EntityField> Fields() =>
+    [
+        new() { ModuleEntityId = 1, Name = "Id", ColumnName = string.Empty },
+        new() { ModuleEntityId = 1, Name = "ProjectName", ColumnName = string.Empty },
+        new() { ModuleEntityId = 2, Name = "TotalAmount", ColumnName = string.Empty },
+        new() { ModuleEntityId = 2, Name = "PurchaseContractId", ColumnName = string.Empty },
+        new() { ModuleEntityId = 3, Name = "Id", ColumnName = string.Empty },
+        new() { ModuleEntityId = 3, Name = "ProjectId", ColumnName = string.Empty },
+        new() { ModuleEntityId = 4, Name = "TotalAmount", ColumnName = string.Empty },
+        new() { ModuleEntityId = 4, Name = "ProjectId", ColumnName = string.Empty }
     ];
 }

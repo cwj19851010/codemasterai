@@ -951,12 +951,125 @@ public class ModuleEntityService : CrudApplicationService<ModuleEntity, ModuleEn
         return true;
     }
 
+    /// <summary>
+    /// 保证每个模块至少有一个能独立成页的实体。
+    /// <para>
+    /// 变更集里的 <c>OneToMany</c> 关系会把子端实体标成 <c>IsChildTable=true</c>（子表不生成独立页面），
+    /// 但"父实体在别的模块"的子表如果也按子表处理，那个模块就没有任何页面：目录还在，
+    /// 点进去是空白（例如 Finance 模块的付款单全部挂在 Engineering.Project 下）。
+    /// 这里只在"整个模块没有任何独立页面"时，把这类跨模块子表提升为独立页面；
+    /// 同模块内的子表（真正的明细，如 PaymentBillItem）保持不变。
+    /// </para>
+    /// </summary>
+    public async Task<List<string>> NormalizeModuleLandingEntitiesAsync(long projectId)
+    {
+        var repairs = new List<string>();
+        if (projectId <= 0)
+            return repairs;
+
+        var entities = await _db.Queryable<ModuleEntity>()
+            .Where(item => item.ProjectId == projectId && !item.IsDeleted)
+            .ToListAsync();
+        if (entities.Count == 0)
+            return repairs;
+
+        var modulesWithPage = entities
+            .Where(item => !item.IsChildTable && item.GenerateFrontend && !item.IsReadOnly)
+            .Select(item => item.ModuleId)
+            .ToHashSet();
+
+        var candidates = entities
+            .Where(item => item.IsChildTable && item.GenerateFrontend && !item.IsReadOnly &&
+                           !modulesWithPage.Contains(item.ModuleId))
+            .ToList();
+        if (candidates.Count == 0)
+            return repairs;
+
+        var entitiesById = entities.ToDictionary(item => item.Id);
+        var mastersByChild = await LoadMastersByChildAsync();
+        var promoted = candidates
+            .Where(entity => !HasMasterInSameModule(entity, entitiesById, mastersByChild))
+            .ToList();
+        if (promoted.Count == 0)
+            return repairs;
+
+        var promotedIds = promoted.Select(item => item.Id).ToList();
+        await _db.Updateable<ModuleEntity>()
+            .SetColumns(item => item.IsChildTable == false)
+            .Where(item => promotedIds.Contains(item.Id))
+            .ExecuteCommandAsync();
+
+        var moduleNames = await _db.Queryable<ProjectModule>()
+            .Where(item => item.ProjectId == projectId && !item.IsDeleted)
+            .ToListAsync();
+        var namesById = moduleNames.ToDictionary(item => item.Id, item => item.ModuleName);
+
+        foreach (var entity in promoted)
+        {
+            var moduleName = namesById.TryGetValue(entity.ModuleId, out var name) ? name : entity.ModuleId.ToString();
+            repairs.Add(
+                $"Promoted {entity.Name} to a standalone page: module '{moduleName}' has no page of its own " +
+                "and this child's master lives in another module.");
+        }
+
+        return repairs;
+    }
+
+    /// <summary>子表实体 → 主表实体 ID 列表，兼容新旧两张关系表。</summary>
+    private async Task<Dictionary<long, List<long>>> LoadMastersByChildAsync()
+    {
+        var result = new Dictionary<long, List<long>>();
+
+        void Add(long childId, long masterId)
+        {
+            if (childId <= 0 || masterId <= 0)
+                return;
+            if (!result.TryGetValue(childId, out var masters))
+                result[childId] = masters = new List<long>();
+            if (!masters.Contains(masterId))
+                masters.Add(masterId);
+        }
+
+        if (_db.DbMaintenance.IsAnyTable("sys_one_to_many_relation", false))
+        {
+            var relations = await _db.Queryable<OneToManyRelation>().ToListAsync();
+            foreach (var relation in relations)
+                Add(relation.ChildEntityId, relation.ModuleEntityId);
+        }
+
+        if (_db.DbMaintenance.IsAnyTable("sys_entity_relation", false))
+        {
+            var relations = await _db.Queryable<EntityRelation>()
+                .Where(item => item.Cardinality == EntityRelationCardinality.OneToMany)
+                .ToListAsync();
+            foreach (var relation in relations)
+                Add(relation.TargetEntityId, relation.SourceEntityId);
+        }
+
+        return result;
+    }
+
+    private static bool HasMasterInSameModule(
+        ModuleEntity entity,
+        IReadOnlyDictionary<long, ModuleEntity> entitiesById,
+        IReadOnlyDictionary<long, List<long>> mastersByChild)
+    {
+        if (!mastersByChild.TryGetValue(entity.Id, out var masterIds))
+            return false;
+
+        return masterIds.Any(masterId =>
+            entitiesById.TryGetValue(masterId, out var master) && master.ModuleId == entity.ModuleId);
+    }
+
     private async Task<(Project Project, List<ModuleEntity> TargetEntities)> ResolveProjectEntitiesAsync(
         ProjectCodeGenerationDto input)
     {
         input.EntityIds ??= new List<long>();
         if (input.ProjectId <= 0)
             throw new ArgumentException("ProjectId is required.");
+
+        // 每次项目级生成/同步前先纠正"整模块没有页面"的元数据，避免目录点进去一片空白。
+        await NormalizeModuleLandingEntitiesAsync(input.ProjectId);
 
         var project = await _db.Queryable<Project>()
             .Where(item => item.Id == input.ProjectId && !item.IsDeleted)
@@ -1569,14 +1682,10 @@ public class ModuleEntityService : CrudApplicationService<ModuleEntity, ModuleEn
         var connectionString = project.ConnectionString ?? string.Empty;
         if (project.DatabaseType == Core.Enums.DatabaseType.SQLite)
         {
-            var dataSource = ProjectService.ExtractSqliteDataSource(connectionString);
-            if (!string.IsNullOrWhiteSpace(dataSource) && !Path.IsPathRooted(dataSource))
-            {
-                var projectPath = ResolveProjectRootPath(project);
-                var absolutePath = ProjectService.EnsureSqliteDirectory(
-                    Path.GetFullPath(Path.Combine(projectPath, $"{project.ProjectName}.Migrator", dataSource)));
-                connectionString = Regex.Replace(connectionString, @"Data Source\s*=\s*([^;]+)", "Data Source=" + absolutePath, RegexOptions.IgnoreCase);
-            }
+            connectionString = ProjectService.ResolveSqliteConnectionString(
+                connectionString,
+                ResolveProjectRootPath(project),
+                project.ProjectName);
         }
 
         var dbType = project.DatabaseType switch

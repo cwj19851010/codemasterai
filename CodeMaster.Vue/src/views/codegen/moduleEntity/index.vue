@@ -146,7 +146,7 @@
           <template #default="{ row }">
             <el-button type="primary" link @click="handleView(row)">详情</el-button>
             <el-button type="primary" link @click="handleUpdate(row)">编辑</el-button>
-            <el-dropdown v-if="!isMetadataOnly(row)" @command="(cmd) => handleDesign(row, cmd)" style="margin-right:8px;margin-top:3px;margin-left:8px">
+            <el-dropdown v-if="!isMetadataOnly(row) && !row.isChildTable" @command="(cmd) => handleDesign(row, cmd)" style="margin-right:8px;margin-top:3px;margin-left:8px">
               <el-button type="info" link>
                 设计<el-icon class="el-icon--right"><ArrowDown /></el-icon>
               </el-button>

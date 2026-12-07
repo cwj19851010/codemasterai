@@ -12,7 +12,15 @@ public static class ProjectModuleMenuPolicy
 {
     public const string RemarkPrefix = "cm-module:";
 
+    /// <summary>
+    /// 复杂页面菜单的稳定标记。和模块目录同理：页面改名 / 改路由都不能丢菜单，
+    /// 只有平台侧 <c>sys_project_page.Id</c> 是不变的。
+    /// </summary>
+    public const string ComplexPageRemarkPrefix = "cm-page:";
+
     public static string BuildRemark(long moduleId) => $"{RemarkPrefix}{moduleId}";
+
+    public static string BuildComplexPageRemark(long pageId) => $"{ComplexPageRemarkPrefix}{pageId}";
 
     public static bool IsModuleMenu(string? remark, long moduleId)
         => string.Equals(remark, BuildRemark(moduleId), StringComparison.Ordinal);

@@ -338,6 +338,47 @@ public class BusinessPlanCompilerTests
         Assert.Contains(result.Warnings, w => w.Contains("ProjectId"));
     }
 
+    /// <summary>
+    /// 模型经常把外键位置直接写成主键名（targetField: Id），意思是"我没写外键字段"。
+    /// 早期把它当成"外键就是主键"跳过，结果子表一个父键列都没有：子表卡片绑的是自己的主键，
+    /// 视图里的 pc.ProjectId 也不存在，生成库一查就报 no such column。
+    /// </summary>
+    [Fact]
+    public async Task Relation_whose_foreign_key_slot_names_the_primary_key_gets_a_real_foreign_key()
+    {
+        var def = new BusinessPlanDefinition
+        {
+            Modules = [new BusinessModuleDefinition { Key = "engineering", TechnicalName = "EngineeringManagement", DisplayName = "工程管理" }],
+            Entities =
+            [
+                Entity("project", "engineering", "EngineeringProject", "工程项目",
+                    [Field("ProjectName", "工程名称", "string", true)]),
+                Entity("purchase", "engineering", "PurchaseContract", "采购合同",
+                    [Field("ContractNo", "采购合同号", "string", true)])
+            ],
+            Relations =
+            [
+                new() { Key = "project_contracts", Kind = "OneToMany", SourceEntityKey = "project", SourceField = "Id", TargetEntityKey = "purchase", TargetField = "Id" }
+            ]
+        };
+
+        var result = await BusinessPlanCompiler.CompileAsync(def, 1L, 3L, new FakeBlueprintService());
+
+        var entityTask = result.CompiledPlan.Stages.Single(s => s.StageKey == "EntityFields").Tasks.Single();
+        var purchase = entityTask.Definition!.Value.GetProperty("entities").EnumerateArray()
+            .Single(e => e.GetProperty("name").GetString() == "PurchaseContract");
+        var fk = Assert.Single(purchase.GetProperty("fields").EnumerateArray(),
+            f => f.GetProperty("name").GetString() == "EngineeringProjectId");
+        Assert.Equal("long", fk.GetProperty("dataType").GetString());
+
+        var relation = result.CompiledPlan.Stages.Single(s => s.StageKey == "Relations")
+            .Tasks.Single().Definition!.Value.GetProperty("relations")[0];
+        Assert.Equal("EngineeringProjectId", relation.GetProperty("targetField").GetString());
+        Assert.Equal("Id", relation.GetProperty("sourceField").GetString());
+
+        Assert.Contains(result.Warnings, w => w.Contains("外键字段"));
+    }
+
     [Fact]
     public async Task Dictionaries_compile_into_a_leading_entity_task()
     {
@@ -375,7 +416,8 @@ public class BusinessPlanCompilerTests
         Assert.Equal(1, first.GetProperty("items")[1].GetProperty("isDefault").GetInt32());
 
         Assert.Equal(1, result.Report.Dictionaries);
-        Assert.Empty(result.Warnings);
+        // 外键补建是另一条独立的修复路径（OwnedOneToMany 现在也会补列），这里只关心字典没有告警。
+        Assert.DoesNotContain(result.Warnings, w => !w.Contains("外键"));
     }
 
     [Fact]

@@ -46,37 +46,96 @@ public class ProjectService : CrudApplicationService<Project, ProjectDto, Projec
     }
 
     /// <summary>
-    /// 创建项目：SQLite 连接串只保留数据库文件名（路径与 Data Source 前缀由平台统一处理）
+    /// 创建项目：SQLite 连接串统一规范成
+    /// <c>Data Source=..\..\Database\{数据库名}.db</c>
+    /// （相对项目子目录，库文件放在项目目录上一级的 Database 文件夹里）
     /// </summary>
     public override async Task<long> CreateAsync(CreateProjectDto input)
     {
-        input.ConnectionString = NormalizeSqliteConnectionString(input.DatabaseType, input.ConnectionString);
+        input.ConnectionString = NormalizeSqliteConnectionString(input.DatabaseType, input.ConnectionString, input.ProjectName);
         return await base.CreateAsync(input);
     }
 
     /// <summary>
-    /// 更新项目：SQLite 连接串只保留数据库文件名
+    /// 更新项目：SQLite 连接串同样规范化。
+    ///
+    /// 老项目（库里存的是裸文件名或绝对路径）不跟着改：它们的数据文件在
+    /// <c>{项目名}.Migrator</c> 下，一旦被改写成新路径就会悄悄连到一个空库上。
     /// </summary>
     public override async Task<int> UpdateAsync(long id, UpdateProjectDto input)
     {
-        input.ConnectionString = NormalizeSqliteConnectionString(input.DatabaseType, input.ConnectionString);
+        var normalized = NormalizeSqliteConnectionString(input.DatabaseType, input.ConnectionString, input.ProjectName);
+
+        var existing = await Repository.GetByIdAsync(id);
+        if (existing is not null &&
+            existing.DatabaseType == Core.Enums.DatabaseType.SQLite &&
+            IsLegacySqliteConnectionString(existing.ConnectionString) &&
+            SameSqliteFileName(existing.ConnectionString, normalized))
+        {
+            normalized = existing.ConnectionString;
+        }
+
+        input.ConnectionString = normalized;
         return await base.UpdateAsync(id, input);
     }
 
     /// <summary>
-    /// 规范化 SQLite 连接串：剥掉重复的 Data Source 前缀和路径，只保留数据库文件名
+    /// 规范化 SQLite 连接串：只保留数据库文件名，并套上项目根目录下的相对路径。
     /// </summary>
-    internal static string NormalizeSqliteConnectionString(Core.Enums.DatabaseType databaseType, string connectionString)
+    /// <param name="databaseType">数据库类型。</param>
+    /// <param name="connectionString">用户输入（可以是裸库名，也可以是完整连接串）。</param>
+    /// <param name="projectName">只作为库文件名的兜底（用户没填库名时等于项目名）。</param>
+    internal static string NormalizeSqliteConnectionString(
+        Core.Enums.DatabaseType databaseType,
+        string connectionString,
+        string? projectName)
     {
         if (databaseType != Core.Enums.DatabaseType.SQLite || string.IsNullOrWhiteSpace(connectionString))
             return connectionString;
 
-        if (!Regex.IsMatch(connectionString, @"Data Source\s*=", RegexOptions.IgnoreCase))
+        var dataSource = ExtractSqliteDataSource(connectionString);
+
+        // 用户显式给了绝对路径就尊重它（手工模式 / 老项目迁移）
+        if (!string.IsNullOrWhiteSpace(dataSource) && Path.IsPathRooted(dataSource))
             return connectionString;
 
-        var value = ExtractSqliteFileName(connectionString);
-        return string.IsNullOrWhiteSpace(value) ? connectionString : $"Data Source={value}";
+        var fileName = ExtractSqliteFileName(connectionString);
+
+        // 用户直接填了库名（没有 Data Source= 前缀）时，整串就是文件名
+        if (string.IsNullOrWhiteSpace(fileName) &&
+            !Regex.IsMatch(connectionString, @"Data Source\s*=", RegexOptions.IgnoreCase))
+        {
+            fileName = connectionString.Trim().Trim('"');
+        }
+
+        if (string.IsNullOrWhiteSpace(fileName))
+            fileName = projectName + Core.Configuration.SqliteConnectionStringResolver.DefaultExtension;
+
+        if (string.IsNullOrWhiteSpace(fileName))
+            return connectionString;
+
+        return Core.Configuration.SqliteConnectionStringResolver.BuildRelativeConnectionString(fileName);
     }
+
+    /// <summary>
+    /// 老约定：SQLite 连接串里没有目录（裸文件名），或写成了绝对路径。
+    /// </summary>
+    internal static bool IsLegacySqliteConnectionString(string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return false;
+
+        var dataSource = ExtractSqliteDataSource(connectionString);
+        if (string.IsNullOrWhiteSpace(dataSource))
+            return false;
+
+        return Path.IsPathRooted(dataSource) || !dataSource.Contains('\\') && !dataSource.Contains('/');
+    }
+
+    private static bool SameSqliteFileName(string? left, string? right) =>
+        string.Equals(ExtractSqliteFileName(left ?? string.Empty), ExtractSqliteFileName(right ?? string.Empty),
+            StringComparison.OrdinalIgnoreCase);
+
 
     /// <summary>
     /// SQLite 只创建数据库文件，不创建它的上级目录：连接串指向一个不存在的目录时，
@@ -1795,19 +1854,24 @@ public class ProjectService : CrudApplicationService<Project, ProjectDto, Projec
         if (project.DatabaseType != Core.Enums.DatabaseType.SQLite)
             return project.ConnectionString ?? string.Empty;
 
-        var connectionString = project.ConnectionString ?? string.Empty;
-        var configuredDataSource = ExtractSqliteDataSource(connectionString);
-        if (string.IsNullOrWhiteSpace(configuredDataSource) ||
-            Path.IsPathRooted(configuredDataSource) ||
-            string.Equals(configuredDataSource, ":memory:", StringComparison.OrdinalIgnoreCase) ||
-            configuredDataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        var projectPath = GetFullProjectPath(project, null);
+        return ResolveSqliteConnectionString(project.ConnectionString, projectPath, project.ProjectName);
+    }
+
+    /// <summary>
+    /// 把项目里保存的 SQLite 连接串换算成新约定的绝对路径（给平台侧 SqlSugar 连接目标库用）。
+    /// 规则见 <see cref="Core.Configuration.SqliteConnectionStringResolver"/>：
+    /// 库文件在 <c>{项目根}\..\Database\</c>，老项目的 Migrator 目录文件仍在则继续用它。
+    /// </summary>
+    public static string ResolveSqliteConnectionString(string? connectionString, string? projectRoot, string? projectName)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return connectionString ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(projectRoot) || string.IsNullOrWhiteSpace(projectName))
             return connectionString;
 
-        var dataSource = Path.GetFileName(configuredDataSource);
-        var projectPath = GetFullProjectPath(project, null);
-        var absolutePath = EnsureSqliteDirectory(
-            Path.GetFullPath(Path.Combine(projectPath, $"{project.ProjectName}.Migrator", dataSource)));
-        return Regex.Replace(connectionString, @"Data Source\s*=\s*([^;]+)", "Data Source=" + absolutePath, RegexOptions.IgnoreCase);
+        return Core.Configuration.SqliteConnectionStringResolver.ResolveForProject(connectionString, projectRoot, projectName);
     }
 
     private DbType GetTargetDbType(Core.Enums.DatabaseType databaseType)

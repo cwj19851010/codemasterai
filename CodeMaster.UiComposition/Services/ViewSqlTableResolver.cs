@@ -58,7 +58,8 @@ internal static class ViewSqlTableResolver
     private sealed record Mapping(
         Dictionary<string, string> TableByEntity,
         Dictionary<string, string> EntityByTable,
-        Dictionary<string, Dictionary<string, string>> ColumnsByEntity);
+        Dictionary<string, Dictionary<string, string>> ColumnsByEntity,
+        List<(string Entity, string SnakeName)> SuffixCandidates);
 
     /// <summary>实体名 -> 物理表名。</summary>
     public static Dictionary<string, string> BuildTableMap(IEnumerable<ModuleEntity> entities)
@@ -197,16 +198,20 @@ internal static class ViewSqlTableResolver
         {
             var keyword = match.Groups[1].Value;
             var table = match.Groups[2].Value;
-            if (!mapping.TableByEntity.TryGetValue(table, out var physical))
+            var entityName = ResolveEntityName(mapping, table);
+            if (entityName is null)
                 return match.Value;
 
             var alias = ReadAlias(match);
             var effectiveAlias = alias ?? table;
             // 列名表按实体名登记，而 FROM 后面可能是实体名、写出来的表名或物理表名，
             // 所以要先把这三个都反查成实体名，否则 s.Xxx 的别名不会被登记。
-            var entityName = mapping.EntityByTable.TryGetValue(table, out var fromTable) ? fromTable : table;
             if (mapping.ColumnsByEntity.TryGetValue(entityName, out var columns))
                 aliasColumns[effectiveAlias] = columns;
+            // 物理表名未知时（实体的 TableName 还没写入），FROM 里写的已经是物理名，不需要替换，
+            // 但上面的别名登记必须照做，否则所有 s.Xxx 都会保持设计期列名。
+            if (!mapping.TableByEntity.TryGetValue(table, out var physical))
+                return match.Value;
             // 没有别名时补上实体名，让原有的 <Entity>.<Property> 引用继续可解析。
             // 正则的别名组会把 WHERE / GROUP 这类关键字也吞进去，替换时要原样吐回，
             // 否则 "FROM Project WHERE ..." 会变成 "FROM <table> AS Project" —— 条件整段丢失。
@@ -381,9 +386,7 @@ internal static class ViewSqlTableResolver
             foreach (Match match in FromJoinRegex.Matches(segment))
             {
                 var table = match.Groups[2].Value;
-                var entity = mapping.EntityByTable.TryGetValue(table, out var fromTable)
-                    ? fromTable
-                    : mapping.TableByEntity.ContainsKey(table) ? table : null;
+                var entity = ResolveEntityName(mapping, table);
                 if (entity is not null && !result.Contains(entity, StringComparer.OrdinalIgnoreCase))
                     result.Add(entity);
             }
@@ -408,6 +411,33 @@ internal static class ViewSqlTableResolver
         return result;
     }
 
+    /// <summary>
+    /// FROM/JOIN 里的表名反查实体名。
+    ///
+    /// <para>先按登记过的实体名/声明表名/物理表名精确匹配。匹配不到时再按实体名后缀匹配：
+    /// 视图定义导出发生在实体的 <c>TableName</c> 写入之前（计划里 View 阶段先于生成阶段），
+    /// 那一刻映射表只知道 <c>ToSnakeCase(实体名)</c>，而 FROM 写的是最终物理名
+    /// <c>module_name__entity_name</c>，精确匹配必然落空 —— 别名登记不上，所有
+    /// <c>pc.ProjectId</c> 就保持设计期列名，物理视图建得出来但一查就报 no such column。</para>
+    ///
+    /// <para>后缀命中不唯一（同名实体分属不同模块）时返回 null，宁可不动也不猜。</para>
+    /// </summary>
+    private static string? ResolveEntityName(Mapping mapping, string table)
+    {
+        if (mapping.EntityByTable.TryGetValue(table, out var exact))
+            return exact;
+        if (mapping.TableByEntity.ContainsKey(table))
+            return table;
+
+        var matches = mapping.SuffixCandidates
+            .Where(item => string.Equals(table, item.SnakeName, StringComparison.OrdinalIgnoreCase) ||
+                           table.EndsWith("__" + item.SnakeName, StringComparison.OrdinalIgnoreCase))
+            .Select(item => item.Entity)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
     private static string? ReadAlias(Match match)
     {
         if (!match.Groups[3].Success)
@@ -430,6 +460,7 @@ internal static class ViewSqlTableResolver
         var entityByTable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var columnsByEntity = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         var entityNameById = new Dictionary<long, string>();
+        var suffixCandidates = new List<(string Entity, string SnakeName)>();
 
         foreach (var entity in entities)
         {
@@ -449,6 +480,9 @@ internal static class ViewSqlTableResolver
                 entityByTable.TryAdd(declared, entity.Name);
             }
             tableByEntity.TryAdd(physical, physical);
+            // 实体名本身的 snake_case 也登记成候选：TableName 为空时物理名还推不出来，
+            // 只能靠 "<模块>__<实体>" 的后缀反查（见 ResolveEntityName）。
+            suffixCandidates.Add((entity.Name, SqlSugarSetup.ToSnakeCase(entity.Name)));
         }
 
         foreach (var field in fields)
@@ -467,6 +501,6 @@ internal static class ViewSqlTableResolver
                 : field.ColumnName.Trim();
         }
 
-        return new Mapping(tableByEntity, entityByTable, columnsByEntity);
+        return new Mapping(tableByEntity, entityByTable, columnsByEntity, suffixCandidates);
     }
 }

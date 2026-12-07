@@ -346,6 +346,17 @@ public static class BusinessPlanCompiler
     /// 外键自动绑定为 select-table 下拉，而不是退化成纯数字输入框。
     /// </para>
     /// </summary>
+    /// <summary>
+    /// True when the relation's foreign-key slot carries a primary-key name instead of a foreign key.
+    /// </summary>
+    /// <remarks>
+    /// The model reliably writes <c>sourceField=Id / targetField=Id</c> on a parent→child relation,
+    /// meaning "I did not name the foreign key". Reading that literally makes the child grid bind its
+    /// own primary key and leaves the table without a parent column, so it is treated as unset.
+    /// </remarks>
+    private static bool IsUnnamedForeignKey(string? field)
+        => string.IsNullOrWhiteSpace(field) || string.Equals(field.Trim(), "Id", StringComparison.OrdinalIgnoreCase);
+
     private static void EnsureRelationForeignKeyFields(BusinessPlanDefinition def, List<string> warnings)
     {
         if (def.Relations.Count == 0)
@@ -359,17 +370,38 @@ public static class BusinessPlanCompiler
         foreach (var relation in def.Relations)
         {
             var kind = relation.Kind?.Trim() ?? string.Empty;
-            // Owned 聚合的子表是内联网格，父子关联由聚合机制管理，不走独立外键列；
-            // ApplyReferenceControls 也跳过它们。只有 Reference 类关系需要这里补列。
-            if (kind.Contains("Owned", StringComparison.OrdinalIgnoreCase))
-                continue;
-
             var manyToOne = kind.Contains("ManyToOne", StringComparison.OrdinalIgnoreCase);
+            var oneToOne = kind.Contains("OneToOne", StringComparison.OrdinalIgnoreCase);
+
+            // Owned 一对一共享主键，父子关联由聚合机制管理，没有独立外键列；
+            // Owned 一对多的子表仍然是独立表，必须有指向父表的列，不能一并跳过。
+            if (kind.Contains("Owned", StringComparison.OrdinalIgnoreCase) && oneToOne)
+                continue;
 
             // OneToMany / OneToOne：外键在"多"方（target entity），名字取 targetField；
             // ManyToOne Reference：外键在 dependent（source entity），名字取 sourceField。
             var ownerKey = (manyToOne ? relation.SourceEntityKey : relation.TargetEntityKey)?.Trim() ?? string.Empty;
             var rawField = (manyToOne ? relation.SourceField : relation.TargetField)?.Trim() ?? string.Empty;
+
+            // 模型在"外键该写名字"的位置写 Id，几乎总是因为它没写外键名，而不是想把外键设成主键：
+            // 实测 15 条父→子关系全部是 sourceField=Id / targetField=Id，于是子表一个外键列都没有，
+            // 子表卡片绑的是自己的主键，物理视图里的 pc.ProjectId 也不存在。
+            // OneToOne 的 targetField 指向对方主键，写 Id 是对的，保持原样。
+            if (!oneToOne && IsUnnamedForeignKey(rawField))
+            {
+                var otherKey = (manyToOne ? relation.TargetEntityKey : relation.SourceEntityKey)?.Trim() ?? string.Empty;
+                var otherName = entitiesByKey.TryGetValue(otherKey, out var otherEntity)
+                    ? PascalCase(string.IsNullOrWhiteSpace(otherEntity.TechnicalName) ? otherEntity.Key : otherEntity.TechnicalName)
+                    : PascalCase(otherKey);
+                if (!string.IsNullOrWhiteSpace(otherName))
+                {
+                    var written = rawField;
+                    rawField = otherName + "Id";
+                    warnings.Add(
+                        $"关系 '{relation.Key}' 的外键字段写成了 '{written}'（主键名），已按约定改为 {otherName}Id，" +
+                        "并会在外键所属实体上补建该 long 字段；否则子表没有父键列，子表卡片和视图都会引用不存在的列。");
+                }
+            }
 
             // 空值走编译器原有的 "Id" 兜底；Id 是主键，不需要补建。
             if (string.IsNullOrWhiteSpace(rawField) ||
@@ -959,12 +991,24 @@ public static class BusinessPlanCompiler
         var tasks = new List<AiProjectWorkTaskInput>();
         foreach (var page in def.Pages)
         {
-            var entity = def.Entities.First(item => string.Equals(item.Key, page.EntityKey, StringComparison.OrdinalIgnoreCase));
-            var module = def.Modules.First(item => string.Equals(item.Key, entity.ModuleKey, StringComparison.OrdinalIgnoreCase));
+            var entity = def.Entities.FirstOrDefault(item => string.Equals(item.Key, page.EntityKey, StringComparison.OrdinalIgnoreCase));
+            if (entity == null)
+                continue;
+            var module = def.Modules.FirstOrDefault(item => string.Equals(item.Key, entity.ModuleKey, StringComparison.OrdinalIgnoreCase));
+            if (module == null)
+                continue;
             var moduleTechName = string.IsNullOrWhiteSpace(module.TechnicalName)
                 ? PascalCase(module.Key)
                 : module.TechnicalName.Trim();
             var pageKey = string.IsNullOrWhiteSpace(page.Key) ? PascalCase(page.EntityKey).ToLowerInvariant() : page.Key.Trim();
+
+            // A page declaration only carries a name, so the compiler has to synthesise the real
+            // layout from the entity fields. When it cannot, skip the page: creating it with an
+            // empty root is what produced blank complex pages that had no menu and never rendered.
+            var layout = ComplexPageLayoutBuilder.Build(page, entity, pageKey);
+            if (!layout.HasLayout)
+                continue;
+
             var taskKey = def.Pages.Count == 1 && def.Modules.Count == 1
                 ? $"setup_{moduleTechName.ToLowerInvariant()}_pages"
                 : $"create_{pageKey.ToLowerInvariant()}_page";
@@ -1001,9 +1045,12 @@ public static class BusinessPlanCompiler
                         description = page.DisplayName,
                         routePath = $"/{moduleTechName.ToLowerInvariant()}/{pageKey.ToLowerInvariant()}",
                         pageType,
-                        layoutJson = "{\"version\":1,\"root\":{\"type\":\"page\",\"componentId\":\"page_root\",\"children\":[]}}",
+                        layoutJson = layout.LayoutJson,
                         syncMode = "Auto",
-                        isMenuSynced = false,
+                        // A page nobody can reach is not a generated page. The menu writer
+                        // attaches it to the module directory; without this flag generation
+                        // only drops files and the page never appears in the sidebar.
+                        isMenuSynced = true,
                         dataSources = new[]
                         {
                             new
@@ -1021,7 +1068,14 @@ public static class BusinessPlanCompiler
                                 isEnabled = true
                             }
                         },
-                        bindings = Array.Empty<object>()
+                        bindings = layout.Bindings.Select(binding => new
+                        {
+                            componentId = binding.ComponentId,
+                            dataSourceKey = "main",
+                            bindingRole = binding.BindingRole,
+                            fieldName = binding.FieldName,
+                            labelOverride = binding.Label
+                        }).ToArray()
                     },
                     decisions = new[]
                     {

@@ -146,7 +146,15 @@
         </div>
       </div>
 
-      <div ref="messagePanelRef" class="message-panel">
+      <div
+        ref="messagePanelRef"
+        class="message-panel"
+        @scroll.passive="onMessagePanelScroll"
+        @wheel.passive="onUserScrollWheel"
+        @touchmove.passive="onUserScrollTouchMove"
+        @pointerdown.passive="onMessagePanelPointerDown"
+        @keydown="onMessagePanelKeydown"
+      >
         <div v-if="!selectedProjectId" class="empty-state">
           <el-icon><FolderOpened /></el-icon>
           <span>输入需求，自动创建新项目开始对话；或先选择已有项目</span>
@@ -715,6 +723,7 @@ import {
   writeClientDiagnostic
 } from '@/utils/codegenExecution'
 import { isTauriRuntime } from '@/utils/tauriBridge'
+import { isNearBottom } from './chatScroll'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false }
@@ -770,6 +779,12 @@ const serverAbortController = ref(null)
 const activeServerRequest = ref(null)
 const messagePanelRef = ref()
 const messageEndRef = ref()
+// Auto-scroll follows new streaming content only while the user is already near the bottom.
+// Scrolling up to read history turns following off; scrolling back down turns it on again.
+let followBottom = true
+// Programmatic scrolling also emits `scroll`; suppress those events so they cannot be
+// mistaken for a user scrolling away from the bottom.
+let programmaticScrollDepth = 0
 const clientMode = isCodeMasterClient()
 const tauriClient = isTauriRuntime()
 const executionMode = clientMode ? 'Local' : 'Server'
@@ -1158,7 +1173,7 @@ const loadConversation = async () => {
   workflowMode.value = normalizeWorkflowMode(conversation?.workflowMode)
   agentMode.value = normalizeAgentMode(conversation?.agentMode)
   autoApproveApprovals.value = Boolean(conversation?.autoApproveApprovals)
-  await scrollToBottom()
+  await scrollToBottom({ force: true })
   if (autoApprovalEnabled.value) scheduleAutomaticApprovalProcessing()
   scheduleAutomaticClientActionRecovery()
 }
@@ -1271,7 +1286,7 @@ const applyAgentResult = async (result, requestId) => {
   }
   retryRequestId.value = ''
   retryContent.value = ''
-  await scrollToBottom()
+  await scrollToBottom({ force: true })
   if (autoApprovalEnabled.value) scheduleAutomaticApprovalProcessing()
 }
 
@@ -1521,7 +1536,7 @@ const handleSend = async (contentOverride = null, requestIdOverride = '') => {
         createTime: new Date().toISOString()
       })
     }
-    await scrollToBottom()
+    await scrollToBottom({ force: true })
 
     const payload = attachedDocuments.length
       ? { conversationId, requestId, content, attachments: attachedDocuments }
@@ -1547,7 +1562,7 @@ const handleSend = async (contentOverride = null, requestIdOverride = '') => {
       messages.value.push(streamingMessage)
       streamingMessage = messages.value[messages.value.length - 1]
     }
-    await scrollToBottom()
+    await scrollToBottom({ force: true })
     startWorkPlanPolling(streamingMessage)
 
     if (selectedProvider.value?.executionMode !== 'Local') {
@@ -1617,7 +1632,7 @@ const handleSend = async (contentOverride = null, requestIdOverride = '') => {
     restorePendingAttachments(attachedDocuments)
     const diagnostic = error?.message || 'AI 请求失败，请检查客户端模型配置和本地 Agent 状态'
     messages.value = keepRequestFailure(messages.value, requestId, diagnostic)
-    await scrollToBottom()
+    await scrollToBottom({ force: true })
     ElMessage.error('本次请求失败，具体原因已保留在对话中')
     return false
   } finally {
@@ -2516,12 +2531,56 @@ const archiveCurrentConversation = async () => {
   ElMessage.success('对话已删除')
 }
 
-const scrollToBottom = async () => {
+const onMessagePanelScroll = () => {
+  if (programmaticScrollDepth > 0) return
+  const panel = messagePanelRef.value
+  if (!panel) return
+  followBottom = isNearBottom(panel)
+}
+
+// Wheel / touch / keyboard intent is recorded immediately, before the resulting scroll event.
+// A scheduled auto-scroll from an earlier frame therefore cannot drag the user back down
+// just because its programmatic scroll guard is still active.
+const onUserScrollWheel = event => {
+  const panel = messagePanelRef.value
+  if (event.deltaY < 0) {
+    followBottom = false
+  } else if (panel && isNearBottom(panel)) {
+    followBottom = true
+  }
+}
+
+const onUserScrollTouchMove = () => {
+  followBottom = false
+}
+
+// Dragging the native scrollbar does not emit wheel events; the pointerdown target is the
+// scroll container itself, so treat that as explicit navigation when it is not at the bottom.
+const onMessagePanelPointerDown = event => {
+  const panel = messagePanelRef.value
+  if (panel && event.target === panel && !isNearBottom(panel)) followBottom = false
+}
+
+const onMessagePanelKeydown = event => {
+  if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) followBottom = false
+}
+
+const scrollToBottom = async ({ force = false } = {}) => {
+  if (!force && !followBottom) return
   await nextTick()
   const panel = messagePanelRef.value
   if (!panel) return
-  panel.scrollTop = panel.scrollHeight
-  if (messageEndRef.value) messageEndRef.value.scrollIntoView({ block: 'end', behavior: 'auto' })
+  programmaticScrollDepth += 1
+  try {
+    panel.scrollTop = panel.scrollHeight
+    if (messageEndRef.value) messageEndRef.value.scrollIntoView({ block: 'end', behavior: 'auto' })
+  } finally {
+    // Scroll events are dispatched asynchronously; keep the guard through the next frame.
+    requestAnimationFrame(() => {
+      programmaticScrollDepth = Math.max(0, programmaticScrollDepth - 1)
+    })
+  }
+  followBottom = true
 }
 
 const scheduleScrollToBottom = () => {

@@ -366,26 +366,13 @@ public class ProjectModuleService : CrudApplicationService<ProjectModule, Projec
         }
 
         var connectionString = project.ConnectionString ?? string.Empty;
-        var dataSource = ProjectService.ExtractSqliteFileName(connectionString);
-        if (string.IsNullOrWhiteSpace(dataSource) || Path.IsPathRooted(dataSource))
-        {
-            return connectionString;
-        }
-
         var projectPath = ResolveProjectRootPath(project);
         if (string.IsNullOrWhiteSpace(projectPath))
         {
             return connectionString;
         }
 
-        // 目标项目数据库通常位于 {ProjectPath}/{ProjectName}.Migrator 下
-        var absolutePath = ProjectService.EnsureSqliteDirectory(
-            Path.GetFullPath(Path.Combine(projectPath, $"{project.ProjectName}.Migrator", dataSource)));
-        return Regex.Replace(
-            connectionString,
-            @"Data Source\s*=\s*([^;]+)",
-            $"Data Source={absolutePath}",
-            RegexOptions.IgnoreCase);
+        return ProjectService.ResolveSqliteConnectionString(connectionString, projectPath, project.ProjectName);
     }
 
     private static string ResolveProjectRootPath(Project project)

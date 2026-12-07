@@ -66,6 +66,18 @@ export function deleteById(id) {
 }
 
 /**
+ * 重置项目测试数据：清掉 Agent 会话/计划/任务与派生的模块、实体、字段、视图等，
+ * 保留项目记录和磁盘上的解决方案，回到「刚初始化」的状态。
+ */
+export function resetTestData(projectId) {
+  return request({
+    url: `/codegen/project/${projectId}/reset-test-data`,
+    method: 'post',
+    timeout: 120000
+  })
+}
+
+/**
  * 初始化项目
  */
 export function initializeProject(id) {

@@ -17,14 +17,14 @@
     <meta property="og:description" content="@(ViewData["Description"] ?? "AI native rapid development platform for .NET and Vue teams.")" />
     <meta property="og:url" content="@(ViewData["Canonical"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}{Context.Request.Path}")" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/site/marketing.css" />
     @RenderSection("Head", required: false)
 </head>
 <body>
     <header class="site-header">
-        <a class="brand" href="/">
-            <span class="brand-mark">CM</span>
-            <span>CodeMaster</span>
+        <a class="brand" href="/" aria-label="CodeMaster 首页">
+            <img class="brand-logo" src="/site/images/codemaster-logo.svg" alt="CodeMaster" />
         </a>
         <nav class="site-nav" aria-label="Primary navigation">
             <a href="/#workflow">工作流</a>

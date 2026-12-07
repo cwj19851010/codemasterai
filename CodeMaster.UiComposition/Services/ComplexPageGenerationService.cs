@@ -208,13 +208,22 @@ public sealed class ComplexPageGenerationService : IComplexPageGenerationService
             result.Files = files.Keys.Select(name => Path.Combine(outputDirectory, name)).ToList();
             if (page.IsMenuSynced)
             {
-                try
+                // The generated project's sidebar is driven by its own sys_menus, so that is
+                // the primary target. A static router entry is only a fallback for pages
+                // generated before the entity/menu pass created the module directory (or
+                // when the generated database is unavailable) — otherwise the same route
+                // would be registered twice.
+                var menuSync = await GeneratedComplexPageMenuSync.SyncAsync(project, module, page);
+                if (!menuSync.Success)
                 {
-                    await SynchronizeMenuRouteAsync(page, outputDirectory);
-                }
-                catch (Exception routeEx)
-                {
-                    result.Error = $"Page generated, but route synchronization failed: {routeEx.Message}";
+                    try
+                    {
+                        await SynchronizeMenuRouteAsync(page, outputDirectory);
+                    }
+                    catch (Exception routeEx)
+                    {
+                        result.Error = $"Page generated, but menu synchronization failed: {menuSync.Message}; route synchronization failed: {routeEx.Message}";
+                    }
                 }
             }
             return result;

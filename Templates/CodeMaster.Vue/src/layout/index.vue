@@ -2,8 +2,11 @@
   <el-container class="layout-container">
     <el-aside :width="isCollapse ? '64px' : '200px'" class="sidebar">
       <div class="logo">
-        <h2 v-if="!isCollapse">{{t('app_title')}}</h2>
-        <h2 v-else>CM</h2>
+        <img v-if="isCollapse" class="logo-symbol" src="@/assets/images/codemaster-symbol.svg" alt="CodeMaster" />
+        <template v-else>
+          <img class="logo-symbol" src="@/assets/images/codemaster-symbol.svg" alt="" />
+          <h2>{{t('app_title')}}</h2>
+        </template>
       </div>
       <el-menu
         :default-active="activeMenu"
@@ -165,15 +168,23 @@ onUnmounted(async () => {
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 9px;
     background: rgba(0, 0, 0, 0.2);
     transition: all 0.3s;
 
+    .logo-symbol {
+      width: 32px;
+      height: 32px;
+      flex: none;
+    }
+
     h2 {
       color: #fff;
-      font-size: 20px;
+      font-size: 18px;
       margin: 0;
-      font-weight: 600;
-      letter-spacing: 2px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
     }
   }
 
