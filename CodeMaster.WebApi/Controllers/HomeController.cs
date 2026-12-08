@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using CodeMaster.Application.Dtos.Community;
 using CodeMaster.Application.Services.Community;
-using CodeMaster.WebApi.Localization;
 using CodeMaster.WebApi.Models;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,18 +19,15 @@ public class HomeController : Controller
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
     private readonly ICommunityService _communityService;
-    private readonly PortalLocalizer _localizer;
 
     public HomeController(
         IConfiguration configuration,
         IWebHostEnvironment environment,
-        ICommunityService communityService,
-        PortalLocalizer localizer)
+        ICommunityService communityService)
     {
         _configuration = configuration;
         _environment = environment;
         _communityService = communityService;
-        _localizer = localizer;
     }
 
     [HttpGet("/")]
@@ -43,27 +39,11 @@ public class HomeController : Controller
         return View();
     }
 
-    [HttpGet("/en")]
-    public IActionResult IndexEnglish()
-    {
-        _localizer.UseEnglish();
-        SetClientDownloadViewData();
-        return View(nameof(Index));
-    }
-
     [HttpGet("/download")]
     public IActionResult Download()
     {
         SetClientDownloadViewData();
         return View();
-    }
-
-    [HttpGet("/en/download")]
-    public IActionResult DownloadEnglish()
-    {
-        _localizer.UseEnglish();
-        SetClientDownloadViewData();
-        return View(nameof(Download));
     }
 
     [HttpGet("/download/client/windows/latest")]
@@ -166,13 +146,6 @@ public class HomeController : Controller
         return View();
     }
 
-    [HttpGet("/en/register")]
-    public IActionResult RegisterEnglish()
-    {
-        _localizer.UseEnglish();
-        return View(nameof(Register));
-    }
-
     [HttpGet("/login")]
     public IActionResult Login()
     {
@@ -191,13 +164,6 @@ public class HomeController : Controller
     public IActionResult Contact()
     {
         return View(BuildContactViewModel());
-    }
-
-    [HttpGet("/en/contact")]
-    public IActionResult ContactEnglish()
-    {
-        _localizer.UseEnglish();
-        return View(nameof(Contact), BuildContactViewModel());
     }
 
     private PortalContactViewModel BuildContactViewModel()
@@ -337,9 +303,6 @@ public class HomeController : Controller
               <url><loc>{baseUrl}/download</loc><priority>0.8</priority></url>
               <url><loc>{baseUrl}/register</loc><priority>0.7</priority></url>
               <url><loc>{baseUrl}/community</loc><priority>0.7</priority></url>
-              <url><loc>{baseUrl}/en</loc><priority>0.9</priority></url>
-              <url><loc>{baseUrl}/en/download</loc><priority>0.7</priority></url>
-              <url><loc>{baseUrl}/en/register</loc><priority>0.6</priority></url>
             </urlset>
             """, "application/xml", Encoding.UTF8);
     }

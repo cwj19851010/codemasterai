@@ -108,7 +108,9 @@ builder.Services.AddScoped<CodeMaster.Application.Services.Monitor.IOnlineUserSe
 // 注册 Excel 导入导出服务
 builder.Services.AddScoped<CodeMaster.Core.Services.IExcelService, CodeMaster.Infrastructure.Services.ExcelService>();
 
-// 门户站点（官网 / 下载 / 联系 / 注册）的按请求本地化，中文走根路径，英文走 /en 前缀
+// 门户站点（官网 / 下载 / 联系 / 注册）的按请求本地化：语言由 Cookie / Accept-Language 决定，地址不变，
+// 文案存在独立的 sys_portal_text 翻译表里（与应用自身的 sys_lang_text 互不影响）
+builder.Services.AddScoped<CodeMaster.WebApi.Localization.PortalTextStore>();
 builder.Services.AddScoped<CodeMaster.WebApi.Localization.PortalLocalizer>();
 
 // 注册缓存服务
@@ -400,6 +402,9 @@ var app = builder.Build();
 
 // 必须在管道最前面，后续中间件与视图才能拿到真实的 https 协议与客户端 IP
 app.UseForwardedHeaders();
+
+// 门户语言自动判断：按 Accept-Language / Cookie 决定是否跳到 /en
+app.UseMiddleware<CodeMaster.WebApi.Localization.PortalLanguageMiddleware>();
 
 // 启动任务调度器
 var schedulerServer = app.Services.GetRequiredService<CodeMaster.Infrastructure.TaskScheduling.ITaskSchedulerServer>();

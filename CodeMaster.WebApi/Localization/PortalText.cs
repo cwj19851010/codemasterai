@@ -256,6 +256,9 @@ public static class PortalText
         ["register.js.failed"] = ("注册失败", "Sign-up failed")
     };
 
+    /// <summary>内置默认文案：首次建表时写入翻译表，数据库不可用时也用它兜底。</summary>
+    public static IEnumerable<KeyValuePair<string, (string Zh, string En)>> AllEntries => Entries;
+
     public static string Get(string culture, string key)
     {
         if (!Entries.TryGetValue(key, out var entry))

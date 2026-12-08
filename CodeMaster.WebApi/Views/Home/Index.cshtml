@@ -11,8 +11,6 @@
         ? L["home.version.pending"]
         : L.T("home.version.latest", clientDownloadVersion);
     var clientVersionMeta = string.IsNullOrWhiteSpace(clientDownloadSize) ? clientVersionLabel : $"{clientVersionLabel} · {clientDownloadSize}";
-    var registerUrl = L.IsEnglish ? "/en/register" : "/register";
-    var downloadPageUrl = L.IsEnglish ? "/en/download" : "/download";
 
     ViewData["Title"] = L["home.title"];
     ViewData["Description"] = L["home.description"];
@@ -61,7 +59,7 @@
             @L["home.lead"]
         </p>
         <div class="hero-actions">
-            <a class="button primary" href="@registerUrl">@L["home.cta.start"]</a>
+            <a class="button primary" href="/register">@L["home.cta.start"]</a>
             <a class="button secondary" href="@clientDownloadUrl">@L["home.cta.download"]</a>
             <span class="client-version-pill">@clientVersionMeta</span>
             <a class="button repo github-repo" href="@githubRepositoryUrl" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -189,8 +187,8 @@
         <p>@L["home.cta.lead"]</p>
     </div>
     <div class="hero-actions">
-        <a class="button primary" href="@registerUrl">@L["home.cta.create"]</a>
-        <a class="button secondary" href="@downloadPageUrl">@L["home.cta.download.client"]</a>
+        <a class="button primary" href="/register">@L["home.cta.create"]</a>
+        <a class="button secondary" href="/download">@L["home.cta.download.client"]</a>
         <a class="button repo github-repo" href="@githubRepositoryUrl" target="_blank" rel="noopener noreferrer">@L["home.cta.github"]</a>
         <a class="button repo gitee-repo" href="@giteeRepositoryUrl" target="_blank" rel="noopener noreferrer">@L["home.cta.gitee"]</a>
     </div>

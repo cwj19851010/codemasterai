@@ -5,11 +5,8 @@
 
     var currentPath = Context.Request.Path.Value ?? "/";
     var origin = $"{Context.Request.Scheme}://{Context.Request.Host}";
-    var chinesePath = PortalCulture.SwitchPath(currentPath, PortalCulture.Chinese);
-    var englishPath = PortalCulture.SwitchPath(currentPath, PortalCulture.English);
-    var switchPath = L.IsEnglish ? chinesePath : englishPath;
     var canonical = ViewData["Canonical"] as string ?? origin + currentPath;
-    var hasTranslation = PortalCulture.HasEnglishCounterpart(currentPath);
+    var switchHref = $"{currentPath}?{PortalLanguageMiddleware.QueryKey}={(L.IsEnglish ? "zh" : "en")}";
 }
 <!doctype html>
 <html lang="@L.Culture">
@@ -20,12 +17,6 @@
     <meta name="description" content="@(ViewData["Description"] ?? "CodeMaster is a .NET + Vue rapid development platform with code generation, visual entity design, MCP AI workflows, and Tauri LocalAgent desktop capability.")" />
     <meta name="keywords" content="@(ViewData["Keywords"] ?? "CodeMaster,.NET,Vue,code generator,low code,MCP,Tauri,LocalAgent,enterprise development")" />
     <link rel="canonical" href="@canonical" />
-    @if (hasTranslation)
-    {
-        <link rel="alternate" hreflang="zh-CN" href="@(origin + chinesePath)" />
-        <link rel="alternate" hreflang="en" href="@(origin + englishPath)" />
-        <link rel="alternate" hreflang="x-default" href="@(origin + chinesePath)" />
-    }
     <meta property="og:type" content="website" />
     <meta property="og:title" content="@(ViewData["Title"] ?? "CodeMaster")" />
     <meta property="og:description" content="@(ViewData["Description"] ?? "AI native rapid development platform for .NET and Vue teams.")" />
@@ -42,11 +33,11 @@
             <img class="brand-logo" src="/site/images/codemaster-logo.svg?v=20261208" alt="CodeMaster" />
         </a>
         <nav class="site-nav" aria-label="@L["layout.nav.primary"]">
-            <a href="@(L.IsEnglish ? "/en#workflow" : "/#workflow")">@L["layout.nav.workflow"]</a>
-            <a href="@(L.IsEnglish ? "/en#agent" : "/#agent")">@L["layout.nav.agent"]</a>
-            <a href="@(L.IsEnglish ? "/en#features" : "/#features")">@L["layout.nav.features"]</a>
-            <a href="@(L.IsEnglish ? "/en#architecture" : "/#architecture")">@L["layout.nav.architecture"]</a>
-            <a href="@(L.IsEnglish ? "/en/download" : "/download")">@L["layout.nav.download"]</a>
+            <a href="/#workflow">@L["layout.nav.workflow"]</a>
+            <a href="/#agent">@L["layout.nav.agent"]</a>
+            <a href="/#features">@L["layout.nav.features"]</a>
+            <a href="/#architecture">@L["layout.nav.architecture"]</a>
+            <a href="/download">@L["layout.nav.download"]</a>
             <a href="/community">@L["layout.nav.community"]</a>
             @if (swaggerEnabled)
             {
@@ -60,9 +51,9 @@
             else
             {
                 <a href="/login">@L["layout.nav.login"]</a>
-                <a class="nav-cta" href="@(L.IsEnglish ? "/en/register" : "/register")">@L["layout.nav.register"]</a>
+                <a class="nav-cta" href="/register">@L["layout.nav.register"]</a>
             }
-            <a class="lang-switch" href="@switchPath" title="@L["layout.lang.switch.title"]" hreflang="@(L.IsEnglish ? "zh-CN" : "en")">@L["layout.lang.switch"]</a>
+            <a class="lang-switch" href="@switchHref" title="@L["layout.lang.switch.title"]">@L["layout.lang.switch"]</a>
         </nav>
     </header>
     <main>
@@ -75,10 +66,10 @@
         </div>
         <div class="footer-links">
             <a href="/community">@L["layout.footer.community"]</a>
-            <a href="@(L.IsEnglish ? "/en/contact" : "/contact")">@L["layout.footer.contact"]</a>
+            <a href="/contact">@L["layout.footer.contact"]</a>
             <a href="/llms.txt">llms.txt</a>
             <a href="/sitemap.xml">@L["layout.footer.sitemap"]</a>
-            <a href="@(L.IsEnglish ? "/en/download" : "/download")">@L["layout.footer.download"]</a>
+            <a href="/download">@L["layout.footer.download"]</a>
         </div>
     </footer>
     @RenderSection("Scripts", required: false)
