@@ -2,20 +2,35 @@
 @inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
 @{
     var swaggerEnabled = HostEnvironment.IsDevelopment() || Configuration.GetValue("Swagger:Enabled", false);
+
+    var currentPath = Context.Request.Path.Value ?? "/";
+    var origin = $"{Context.Request.Scheme}://{Context.Request.Host}";
+    var chinesePath = PortalCulture.SwitchPath(currentPath, PortalCulture.Chinese);
+    var englishPath = PortalCulture.SwitchPath(currentPath, PortalCulture.English);
+    var switchPath = L.IsEnglish ? chinesePath : englishPath;
+    var canonical = ViewData["Canonical"] as string ?? origin + currentPath;
+    var hasTranslation = PortalCulture.HasEnglishCounterpart(currentPath);
 }
 <!doctype html>
-<html lang="zh-CN">
+<html lang="@L.Culture">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@(ViewData["Title"] ?? "CodeMaster - AI native rapid development platform")</title>
     <meta name="description" content="@(ViewData["Description"] ?? "CodeMaster is a .NET + Vue rapid development platform with code generation, visual entity design, MCP AI workflows, and Tauri LocalAgent desktop capability.")" />
-    <meta name="keywords" content="CodeMaster,.NET,Vue,code generator,low code,MCP,Tauri,LocalAgent,enterprise development" />
-    <link rel="canonical" href="@(ViewData["Canonical"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}{Context.Request.Path}")" />
+    <meta name="keywords" content="@(ViewData["Keywords"] ?? "CodeMaster,.NET,Vue,code generator,low code,MCP,Tauri,LocalAgent,enterprise development")" />
+    <link rel="canonical" href="@canonical" />
+    @if (hasTranslation)
+    {
+        <link rel="alternate" hreflang="zh-CN" href="@(origin + chinesePath)" />
+        <link rel="alternate" hreflang="en" href="@(origin + englishPath)" />
+        <link rel="alternate" hreflang="x-default" href="@(origin + chinesePath)" />
+    }
     <meta property="og:type" content="website" />
     <meta property="og:title" content="@(ViewData["Title"] ?? "CodeMaster")" />
     <meta property="og:description" content="@(ViewData["Description"] ?? "AI native rapid development platform for .NET and Vue teams.")" />
-    <meta property="og:url" content="@(ViewData["Canonical"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}{Context.Request.Path}")" />
+    <meta property="og:url" content="@canonical" />
+    <meta property="og:locale" content="@(L.IsEnglish ? "en_US" : "zh_CN")" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261208" />
     <link rel="stylesheet" href="/site/marketing.css" />
@@ -23,30 +38,31 @@
 </head>
 <body>
     <header class="site-header">
-        <a class="brand" href="/" aria-label="CodeMaster 首页">
+        <a class="brand" href="@(L.IsEnglish ? "/en" : "/")" aria-label="@L["layout.brand.home"]">
             <img class="brand-logo" src="/site/images/codemaster-logo.svg?v=20261208" alt="CodeMaster" />
         </a>
-        <nav class="site-nav" aria-label="Primary navigation">
-            <a href="/#workflow">工作流</a>
-            <a href="/#agent">Agent</a>
-            <a href="/#features">能力</a>
-            <a href="/#architecture">架构</a>
-            <a href="/download">下载</a>
-            <a href="/community">社区</a>
+        <nav class="site-nav" aria-label="@L["layout.nav.primary"]">
+            <a href="@(L.IsEnglish ? "/en#workflow" : "/#workflow")">@L["layout.nav.workflow"]</a>
+            <a href="@(L.IsEnglish ? "/en#agent" : "/#agent")">@L["layout.nav.agent"]</a>
+            <a href="@(L.IsEnglish ? "/en#features" : "/#features")">@L["layout.nav.features"]</a>
+            <a href="@(L.IsEnglish ? "/en#architecture" : "/#architecture")">@L["layout.nav.architecture"]</a>
+            <a href="@(L.IsEnglish ? "/en/download" : "/download")">@L["layout.nav.download"]</a>
+            <a href="/community">@L["layout.nav.community"]</a>
             @if (swaggerEnabled)
             {
-                <a href="/swagger">API</a>
+                <a href="/swagger">@L["layout.nav.api"]</a>
             }
-            <a href="/app">前端入口</a>
+            <a href="/app">@L["layout.nav.app"]</a>
             @if (User.Identity?.IsAuthenticated == true)
             {
-                <a class="nav-cta" href="/app">控制台</a>
+                <a class="nav-cta" href="/app">@L["layout.nav.console"]</a>
             }
             else
             {
-                <a href="/login">登录</a>
-                <a class="nav-cta" href="/register">注册</a>
+                <a href="/login">@L["layout.nav.login"]</a>
+                <a class="nav-cta" href="@(L.IsEnglish ? "/en/register" : "/register")">@L["layout.nav.register"]</a>
             }
+            <a class="lang-switch" href="@switchPath" title="@L["layout.lang.switch.title"]" hreflang="@(L.IsEnglish ? "zh-CN" : "en")">@L["layout.lang.switch"]</a>
         </nav>
     </header>
     <main>
@@ -55,14 +71,14 @@
     <footer class="site-footer">
         <div>
             <strong>CodeMaster</strong>
-            <p>AI native rapid development platform for .NET and Vue teams.</p>
+            <p>@L["layout.footer.tagline"]</p>
         </div>
         <div class="footer-links">
-            <a href="/community">社区</a>
-            <a href="/contact">联系我们</a>
+            <a href="/community">@L["layout.footer.community"]</a>
+            <a href="@(L.IsEnglish ? "/en/contact" : "/contact")">@L["layout.footer.contact"]</a>
             <a href="/llms.txt">llms.txt</a>
-            <a href="/sitemap.xml">Sitemap</a>
-            <a href="/download">Download</a>
+            <a href="/sitemap.xml">@L["layout.footer.sitemap"]</a>
+            <a href="@(L.IsEnglish ? "/en/download" : "/download")">@L["layout.footer.download"]</a>
         </div>
     </footer>
     @RenderSection("Scripts", required: false)

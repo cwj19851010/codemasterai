@@ -108,6 +108,9 @@ builder.Services.AddScoped<CodeMaster.Application.Services.Monitor.IOnlineUserSe
 // 注册 Excel 导入导出服务
 builder.Services.AddScoped<CodeMaster.Core.Services.IExcelService, CodeMaster.Infrastructure.Services.ExcelService>();
 
+// 门户站点（官网 / 下载 / 联系 / 注册）的按请求本地化，中文走根路径，英文走 /en 前缀
+builder.Services.AddScoped<CodeMaster.WebApi.Localization.PortalLocalizer>();
+
 // 注册缓存服务
 builder.Services.AddCaching(builder.Configuration);
 
@@ -141,6 +144,17 @@ builder.Services.AddControllersWithViews(options =>
         options.RemoveServiceSuffix = true;
         options.UseLowercaseRoutes = true;
     });
+
+// 默认 HtmlEncoder 只放行 Basic Latin，中文会被逐字转成 &#x4E2D; 实体，
+// 门户静态页的 HTML 体积会膨胀数倍。这里放行常用中文与标点区段。
+builder.Services.AddSingleton<System.Text.Encodings.Web.HtmlEncoder>(
+    System.Text.Encodings.Web.HtmlEncoder.Create(
+        System.Text.Unicode.UnicodeRanges.BasicLatin,
+        System.Text.Unicode.UnicodeRanges.Latin1Supplement,
+        System.Text.Unicode.UnicodeRanges.GeneralPunctuation,
+        System.Text.Unicode.UnicodeRanges.CjkSymbolsandPunctuation,
+        System.Text.Unicode.UnicodeRanges.HalfwidthandFullwidthForms,
+        System.Text.Unicode.UnicodeRanges.CjkUnifiedIdeographs));
 
 
 // 配置Swagger
