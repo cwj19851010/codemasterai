@@ -51,10 +51,7 @@ public sealed class PortalTextStore
             var db = scope.ServiceProvider.GetRequiredService<ISqlSugarClient>();
 
             var rows = ReadRows(db);
-            if (rows.Count == 0)
-            {
-                rows = SeedDefaults(db);
-            }
+            SeedMissing(db, rows);
 
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var row in rows)
@@ -90,41 +87,59 @@ public sealed class PortalTextStore
         }
     }
 
-    private List<SysPortalText> SeedDefaults(ISqlSugarClient db)
+    /// <summary>
+    /// 只补齐表里缺失的文案键，绝不覆盖已有行 —— 表里的内容可能已经被人工改过。
+    /// 这样新增文案只要改 PortalText 内置表就会自动落到生产库，不用手写迁移脚本。
+    /// </summary>
+    private void SeedMissing(ISqlSugarClient db, List<SysPortalText> rows)
     {
-        var rows = new List<SysPortalText>();
+        var existing = new HashSet<string>(
+            rows.Where(row => !string.IsNullOrWhiteSpace(row.TextKey) && !string.IsNullOrWhiteSpace(row.LangCode))
+                .Select(row => BuildLookupKey(PortalCulture.Normalize(row.LangCode), row.TextKey)),
+            StringComparer.Ordinal);
+
+        var missing = new List<SysPortalText>();
         foreach (var entry in PortalText.AllEntries)
         {
             var pageCode = entry.Key.Split('.', 2)[0];
-            rows.Add(new SysPortalText
+            foreach (var (langCode, text) in new[]
+                     {
+                         (PortalCulture.Chinese, entry.Value.Zh),
+                         (PortalCulture.English, entry.Value.En)
+                     })
             {
-                Id = YitIdHelper.NextId(),
-                TextKey = entry.Key,
-                LangCode = PortalCulture.Chinese,
-                TextValue = entry.Value.Zh,
-                PageCode = pageCode
-            });
-            rows.Add(new SysPortalText
-            {
-                Id = YitIdHelper.NextId(),
-                TextKey = entry.Key,
-                LangCode = PortalCulture.English,
-                TextValue = entry.Value.En,
-                PageCode = pageCode
-            });
+                if (!existing.Add(BuildLookupKey(langCode, entry.Key)))
+                {
+                    continue;
+                }
+
+                missing.Add(new SysPortalText
+                {
+                    Id = YitIdHelper.NextId(),
+                    TextKey = entry.Key,
+                    LangCode = langCode,
+                    TextValue = text,
+                    PageCode = pageCode
+                });
+            }
+        }
+
+        if (missing.Count == 0)
+        {
+            return;
         }
 
         try
         {
-            db.Insertable(rows).ExecuteCommand();
-            _logger.LogInformation("[PortalText] 已初始化翻译表，共 {Count} 条", rows.Count);
+            db.Insertable(missing).ExecuteCommand();
+            rows.AddRange(missing);
+            _logger.LogInformation("[PortalText] 已补齐翻译表缺失文案 {Count} 条", missing.Count);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[PortalText] 写入默认文案失败，本次使用内置文案");
+            // 插入失败不影响访问：Get 会退回 PortalText 内置文案。
+            _logger.LogWarning(ex, "[PortalText] 补齐默认文案失败，缺失键将使用内置文案");
         }
-
-        return rows;
     }
 
     private static string BuildLookupKey(string langCode, string key) => $"{langCode}\u001F{key}";

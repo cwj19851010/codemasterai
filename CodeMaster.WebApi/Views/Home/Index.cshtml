@@ -105,6 +105,43 @@
     </div>
 </section>
 
+<section class="section agent-contrast" id="agent">
+    <div class="section-head wide">
+        <p class="eyebrow">@L["home.agent.eyebrow"]</p>
+        <h2>@L["home.agent.title"]</h2>
+        <p>@L["home.agent.lead"]</p>
+    </div>
+    <table class="agent-table">
+        <thead>
+            <tr>
+                <th scope="col">@L["home.agent.table.dimension"]</th>
+                <th scope="col">@L["home.agent.table.legacy"]</th>
+                <th scope="col">@L["home.agent.table.cm"]</th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (var i = 1; i <= 5; i++)
+            {
+                <tr>
+                    <td>@L[$"home.agent.row{i}.k"]</td>
+                    <td>@L[$"home.agent.row{i}.legacy"]</td>
+                    <td>@L[$"home.agent.row{i}.cm"]</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <div class="agent-flow">
+        @for (var i = 1; i <= 5; i++)
+        {
+            if (i > 1)
+            {
+                <i aria-hidden="true">→</i>
+            }
+            <span>@L[$"home.agent.flow.{i}"]</span>
+        }
+    </div>
+</section>
+
 <section class="section capabilities-section" id="features">
     <div class="feature-grid">
         <article>
@@ -115,9 +152,9 @@
             <strong>@L["home.features.designer.title"]</strong>
             <p>@L["home.features.designer.desc"]</p>
         </article>
-        <article id="agent">
-            <strong>@L["home.features.agent.title"]</strong>
-            <p>@L["home.features.agent.desc"]</p>
+        <article>
+            <strong>@L["home.agent.card.title"]</strong>
+            <p>@L["home.agent.card.desc"]</p>
         </article>
         <article>
             <strong>@L["home.features.enterprise.title"]</strong>
