@@ -156,6 +156,16 @@ builder.Services.AddSingleton<System.Text.Encodings.Web.HtmlEncoder>(
         System.Text.Unicode.UnicodeRanges.HalfwidthandFullwidthForms,
         System.Text.Unicode.UnicodeRanges.CjkUnifiedIdeographs));
 
+// 站点部署在 nginx 后面，nginx 会带上 X-Forwarded-Proto。
+// 不认这个头的话 Request.Scheme 永远是 http，canonical / hreflang / sitemap 会输出 http 地址。
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                               | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 
 // 配置Swagger
 builder.Services.AddSwaggerGen(options =>
@@ -387,6 +397,9 @@ builder.Services.AddScoped<CodeMaster.Infrastructure.TaskScheduling.Jobs.SqlJob>
 builder.Services.AddScoped<CodeMaster.Infrastructure.TaskScheduling.Jobs.AssemblyJob>();
 
 var app = builder.Build();
+
+// 必须在管道最前面，后续中间件与视图才能拿到真实的 https 协议与客户端 IP
+app.UseForwardedHeaders();
 
 // 启动任务调度器
 var schedulerServer = app.Services.GetRequiredService<CodeMaster.Infrastructure.TaskScheduling.ITaskSchedulerServer>();
