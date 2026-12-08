@@ -15,6 +15,9 @@ public interface IMcpTokenService : IApplicationService
 
     Task<CreateMcpTokenResultDto> CreateTokenAsync(CreateMcpTokenDto input);
 
+    /// <summary>按指定用户创建 token。注册成功时用户尚未登录，没有 HttpContext 身份可用。</summary>
+    Task<CreateMcpTokenResultDto> CreateTokenForUserAsync(long userId, CreateMcpTokenDto input);
+
     Task<bool> RevokeTokenAsync(long id);
 
     Task<McpTokenPrincipalDto?> ValidateTokenAsync(string token, string? ipAddress = null);
@@ -56,9 +59,11 @@ public class McpTokenService : IMcpTokenService
         return tokens.Select(x => ToDto(x, now)).ToList();
     }
 
-    public async Task<CreateMcpTokenResultDto> CreateTokenAsync(CreateMcpTokenDto input)
+    public Task<CreateMcpTokenResultDto> CreateTokenAsync(CreateMcpTokenDto input)
+        => CreateTokenForUserAsync(GetCurrentUserId(), input);
+
+    public async Task<CreateMcpTokenResultDto> CreateTokenForUserAsync(long userId, CreateMcpTokenDto input)
     {
-        var userId = GetCurrentUserId();
         var user = await _userRepository.GetByIdAsync(userId);
         if (user == null)
             throw new InvalidOperationException("Current user was not found.");

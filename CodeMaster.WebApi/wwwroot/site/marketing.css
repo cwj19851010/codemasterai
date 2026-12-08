@@ -158,6 +158,35 @@ figcaption { margin-top: 10px; color: var(--muted); font-weight: 700; }
 .form-message { min-height: 24px; margin: 0; font-size: 14px; }
 .form-hint { margin: 0; font-size: 14px; color: var(--muted); }
 .form-hint a { color: var(--blue); font-weight: 700; }
+[hidden] { display: none !important; }
+.mcp-setup .auth-form { align-content: start; }
+.mcp-setup .auth-form input[readonly] { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+.mcp-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.mcp-tabs button {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mcp-tabs button.active { border-color: var(--blue); color: var(--blue); font-weight: 700; }
+.mcp-config {
+  max-height: 230px;
+  overflow: auto;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f7f8fa;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
 .community-shell { padding-top: 30px; }
 .community-page {
   display: grid;

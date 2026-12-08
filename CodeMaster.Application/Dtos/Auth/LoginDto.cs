@@ -40,4 +40,14 @@ public class LoginResultDto
     /// 用户信息
     /// </summary>
     public UserInfoDto? UserInfo { get; set; }
+
+    /// <summary>
+    /// 注册成功后自动发放的 MCP token（仅注册接口返回；明文只出现这一次）。
+    /// </summary>
+    public string? McpToken { get; set; }
+
+    /// <summary>
+    /// MCP token 短前缀，便于在个人中心识别这一条。
+    /// </summary>
+    public string? McpTokenPrefix { get; set; }
 }

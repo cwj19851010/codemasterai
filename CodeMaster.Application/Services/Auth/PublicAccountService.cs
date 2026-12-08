@@ -37,6 +37,7 @@ public class PublicAccountService : IPublicAccountService
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<PublicAccountService> _logger;
     private readonly ISqlSugarClient _db;
+    private readonly IMcpTokenService _mcpTokenService;
 
     public PublicAccountService(
         IRepository<SysUser> userRepository,
@@ -46,7 +47,8 @@ public class PublicAccountService : IPublicAccountService
         IHttpClientFactory httpClientFactory,
         IHttpContextAccessor httpContextAccessor,
         ILogger<PublicAccountService> logger,
-        ISqlSugarClient db)
+        ISqlSugarClient db,
+        IMcpTokenService mcpTokenService)
     {
         _userRepository = userRepository;
         _emailSender = emailSender;
@@ -56,6 +58,7 @@ public class PublicAccountService : IPublicAccountService
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
         _db = db;
+        _mcpTokenService = mcpTokenService;
     }
 
     public async Task SendRegisterCodeAsync(SendEmailCodeDto dto)
@@ -143,7 +146,25 @@ public class PublicAccountService : IPublicAccountService
         await AssignMemberRoleAsync(user.Id);
         await EnsurePublicUserAccessAsync(user);
 
-        return await BuildLoginResultAsync(user);
+        var result = await BuildLoginResultAsync(user);
+
+        // 注册即发一个 MCP token，省掉用户注册后再去个人中心找 token 的步骤。
+        // 明文只在这一次响应里返回，之后个人中心也只能看到前缀。
+        // 发 token 失败不能让注册失败，用户仍可在个人中心手动创建。
+        try
+        {
+            var mcpToken = await _mcpTokenService.CreateTokenForUserAsync(
+                user.Id,
+                new CreateMcpTokenDto { Name = "注册自动创建" });
+            result.McpToken = mcpToken.Token;
+            result.McpTokenPrefix = mcpToken.TokenPrefix;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[Register] 自动创建 MCP token 失败，用户 {UserId} 可在个人中心手动创建", user.Id);
+        }
+
+        return result;
     }
 
     public GithubAuthorizeUrlDto GetGithubAuthorizeUrl()

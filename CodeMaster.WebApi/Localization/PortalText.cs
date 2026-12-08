@@ -287,7 +287,40 @@ public static class PortalText
             "验证码已发送，请查看邮箱。开发环境可能会输出到后端日志。",
             "Code sent - check your inbox. In development it may also be written to the backend log."),
         ["register.js.creating"] = ("正在创建账号...", "Creating your account..."),
-        ["register.js.failed"] = ("注册失败", "Sign-up failed")
+        ["register.js.failed"] = ("注册失败", "Sign-up failed"),
+
+        // 注册成功后的 MCP 配置引导
+        ["register.done.title"] = ("账号已创建", "Account created"),
+        ["register.done.lead"] = (
+            "你的 MCP token 已经自动生成。它只显示这一次，先复制保存好，再粘贴到 WorkBuddy、Qoder 或 DeepSeek Harness 里。",
+            "Your MCP token has been generated. It is shown only once - copy it now, then paste it into WorkBuddy, Qoder or DeepSeek Harness."),
+        ["register.done.token.label"] = ("MCP token", "MCP token"),
+        ["register.done.token.copy"] = ("复制 token", "Copy token"),
+        ["register.done.token.copied"] = ("已复制", "Copied"),
+        ["register.done.token.warning"] = (
+            "离开这个页面后无法再次查看明文；忘记时可去个人中心撤销并重建。",
+            "The plain token cannot be viewed again. Revoke and create a new one in your profile if lost."),
+        ["register.done.tab.workbuddy"] = ("WorkBuddy", "WorkBuddy"),
+        ["register.done.tab.qoder"] = ("Qoder", "Qoder"),
+        ["register.done.tab.dsh"] = ("DeepSeek Harness", "DeepSeek Harness"),
+        ["register.done.hint.workbuddy"] = (
+            "安装 CodeMaster 插件后，把下面这句发给助手即可完成登录。",
+            "Install the CodeMaster plugin, then send this line to the assistant to sign in."),
+        ["register.done.hint.qoder"] = (
+            "把这段配置加到 Qoder 的 MCP 设置，再把下面这句发给助手完成登录。",
+            "Add this configuration to Qoder's MCP settings, then send the line below to the assistant to sign in."),
+        ["register.done.hint.dsh"] = (
+            "先启用 DSH 的 MCP 客户端插件并导入这段配置，再把下面这句发给助手完成登录。",
+            "Enable DSH's MCP client plugin and import this configuration, then send the line below to the assistant to sign in."),
+        ["register.done.loginline"] = (
+            "请帮我连接 CodeMaster，serverBaseUrl={server}，MCP token={token}。",
+            "Connect me to CodeMaster: serverBaseUrl={server}, MCP token={token}."),
+        ["register.done.copy.config"] = ("复制这段配置", "Copy this configuration"),
+        ["register.done.enter"] = ("进入控制台", "Open console"),
+        ["register.js.token.missing"] = (
+            "账号已创建，但自动发放 token 失败。你可以去个人中心手动创建 MCP token。",
+            "Account created, but automatic token issuance failed. Create an MCP token manually in your profile."),
+        ["register.js.copy.failed"] = ("复制失败，请手动选中复制", "Copy failed - please select and copy manually")
     };
 
     /// <summary>内置默认文案：首次建表时写入翻译表，数据库不可用时也用它兜底。</summary>

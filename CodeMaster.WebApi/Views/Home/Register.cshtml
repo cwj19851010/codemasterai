@@ -6,11 +6,18 @@
         sending = L["register.js.sending"],
         sent = L["register.js.sent"],
         creating = L["register.js.creating"],
-        failed = L["register.js.failed"]
+        failed = L["register.js.failed"],
+        tokenMissing = L["register.js.token.missing"],
+        copyFailed = L["register.js.copy.failed"],
+        copied = L["register.done.token.copied"],
+        loginLine = L["register.done.loginline"],
+        hintWorkbuddy = L["register.done.hint.workbuddy"],
+        hintQoder = L["register.done.hint.qoder"],
+        hintDsh = L["register.done.hint.dsh"]
     });
 }
 
-<section class="auth-page">
+<section class="auth-page" id="registerPage">
     <div class="auth-copy">
         <p class="eyebrow">@L["register.eyebrow"]</p>
         <h1>@L["register.h1"]</h1>
@@ -34,6 +41,33 @@
     </form>
 </section>
 
+<section class="auth-page mcp-setup" id="mcpSetup" hidden>
+    <div class="auth-copy">
+        <p class="eyebrow">@L["register.eyebrow"]</p>
+        <h1>@L["register.done.title"]</h1>
+        <p>@L["register.done.lead"]</p>
+    </div>
+    <div class="auth-form">
+        <label>@L["register.done.token.label"]
+            <input id="mcpToken" readonly />
+        </label>
+        <button class="button primary" type="button" id="copyToken">@L["register.done.token.copy"]</button>
+        <p class="form-hint">@L["register.done.token.warning"]</p>
+
+        <div class="mcp-tabs" id="mcpTabs">
+            <button type="button" class="active" data-host="workbuddy">@L["register.done.tab.workbuddy"]</button>
+            <button type="button" data-host="qoder">@L["register.done.tab.qoder"]</button>
+            <button type="button" data-host="dsh">@L["register.done.tab.dsh"]</button>
+        </div>
+        <p class="form-hint" id="mcpHint"></p>
+        <pre class="mcp-config" id="mcpConfig"></pre>
+        <button class="button secondary" type="button" id="copyConfig">@L["register.done.copy.config"]</button>
+
+        <a class="button primary" id="enterConsole" href="/index.html#/login?registered=success">@L["register.done.enter"]</a>
+        <p class="form-message" id="setupMessage"></p>
+    </div>
+</section>
+
 @section Scripts {
 <script>
 const i18n = @Html.Raw(jsText)
@@ -52,6 +86,80 @@ document.getElementById('sendCode').addEventListener('click', async () => {
   const result = await response.json()
   message.textContent = response.ok ? i18n.sent : result.message
 })
+
+const setup = document.getElementById('mcpSetup')
+const tokenInput = document.getElementById('mcpToken')
+const configBox = document.getElementById('mcpConfig')
+const hintBox = document.getElementById('mcpHint')
+const setupMessage = document.getElementById('setupMessage')
+let activeHost = 'workbuddy'
+let loginLine = ''
+let mcpJson = ''
+
+function serverUrl() { return window.location.origin }
+
+function buildConfigs() {
+  const token = tokenInput.value
+  loginLine = i18n.loginLine.replace('{server}', serverUrl()).replace('{token}', token)
+  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || ''
+  const isWindows = /win/i.test(platform)
+  const exeName = isWindows ? 'CodeMaster.McpServer.exe' : 'CodeMaster.McpServer'
+  mcpJson = JSON.stringify({
+    mcpServers: {
+      codemaster: {
+        command: '<CodeMaster 插件目录>/bin/' + exeName
+      }
+    }
+  }, null, 2)
+  renderConfig()
+}
+
+function renderConfig() {
+  if (activeHost === 'workbuddy') {
+    hintBox.textContent = i18n.hintWorkbuddy
+    configBox.textContent = loginLine
+  } else if (activeHost === 'qoder') {
+    hintBox.textContent = i18n.hintQoder
+    configBox.textContent = mcpJson + '\n\n' + loginLine
+  } else {
+    hintBox.textContent = i18n.hintDsh
+    configBox.textContent = mcpJson + '\n\n' + loginLine
+  }
+}
+
+document.getElementById('mcpTabs').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-host]')
+  if (!button) return
+  activeHost = button.dataset.host
+  document.querySelectorAll('#mcpTabs button').forEach(item => item.classList.remove('active'))
+  button.classList.add('active')
+  renderConfig()
+})
+
+async function copyText(text, button) {
+  const original = button.textContent
+  try {
+    await navigator.clipboard.writeText(text)
+    button.textContent = i18n.copied
+  } catch {
+    const area = document.createElement('textarea')
+    area.value = text
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    button.textContent = ok ? i18n.copied : i18n.copyFailed
+  }
+  setTimeout(() => { button.textContent = original }, 2500)
+}
+
+document.getElementById('copyToken').addEventListener('click', (event) => {
+  copyText(tokenInput.value, event.currentTarget)
+})
+document.getElementById('copyConfig').addEventListener('click', (event) => {
+  copyText(configBox.textContent, event.currentTarget)
+})
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault()
   message.textContent = i18n.creating
@@ -73,7 +181,14 @@ form.addEventListener('submit', async (event) => {
   localStorage.setItem('Admin-Token', result.data.accessToken)
   localStorage.setItem('access_token', result.data.accessToken)
   localStorage.setItem('token', result.data.accessToken)
-  window.location.href = '/index.html#/login?registered=success'
+
+  const token = result.data.mcpToken || ''
+  tokenInput.value = token
+  setupMessage.textContent = token ? '' : i18n.tokenMissing
+  buildConfigs()
+  document.getElementById('registerPage').hidden = true
+  setup.hidden = false
+  window.scrollTo(0, 0)
 })
 </script>
 }
