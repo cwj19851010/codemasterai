@@ -9,9 +9,9 @@
           rel="noopener noreferrer"
           title="返回官网主页"
         >
-          <img v-if="isCollapse" class="logo-symbol" src="/codemaster-symbol.svg" alt="CodeMaster" />
+          <img v-if="isCollapse" class="logo-symbol" src="/codemaster-symbol.svg?v=20261208" alt="CodeMaster" />
           <template v-else>
-            <img class="logo-symbol" src="/codemaster-symbol.svg" alt="" />
+            <img class="logo-symbol" src="/codemaster-symbol.svg?v=20261208" alt="" />
             <h2>{{t('app_title')}}</h2>
           </template>
         </a>

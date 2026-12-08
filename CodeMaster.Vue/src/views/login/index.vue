@@ -13,7 +13,7 @@
       <div class="showcase-inner">
         <div class="brand">
           <div class="brand-mark">
-            <img src="/codemaster-symbol.svg" alt="" />
+            <img src="/codemaster-symbol.svg?v=20261208" alt="" />
           </div>
           <span class="brand-name">{{ t('app_title') }}</span>
         </div>
