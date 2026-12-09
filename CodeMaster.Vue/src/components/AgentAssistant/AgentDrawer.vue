@@ -542,22 +542,6 @@
       </div>
 
       <div class="composer">
-        <!-- Next step after the requirement is settled: writes the agreed structure into the
-             project. Kept small and above the input so it reads as a suggestion, not the primary
-             send action, and it is gone once the conversation is in structure mode. -->
-        <div v-if="!isCodeModeActive" class="generate-action">
-          <span class="generate-action-tip">{{ generateActionTip }}</span>
-          <el-button
-            size="small"
-            type="primary"
-            :icon="MagicStick"
-            :loading="switchingMode"
-            :disabled="!canSwitchToCodeMode || sending"
-            @click="handleStartGeneration"
-          >
-            生成表结构
-          </el-button>
-        </div>
         <div v-if="pendingAttachments.length" class="composer-attachments">
           <el-tag
             v-for="attachment in pendingAttachments"
@@ -613,6 +597,22 @@
           multiple
           @change="handleAttachmentPick"
         />
+      </div>
+
+      <!-- Step two, below the input: sending the requirement is step one, so this can never sit
+           above the composer. It disappears once the conversation is in structure mode. -->
+      <div v-if="!isCodeModeActive" class="generate-action">
+        <span class="generate-action-tip">{{ generateActionTip }}</span>
+        <el-button
+          size="small"
+          type="primary"
+          :icon="MagicStick"
+          :loading="switchingMode"
+          :disabled="!canSwitchToCodeMode || sending"
+          @click="handleStartGeneration"
+        >
+          生成数据关系
+        </el-button>
       </div>
     </div>
 
@@ -873,11 +873,11 @@ const lastGeneratedAtLabel = computed(() => {
 // one place the user knowingly authorizes writes.
 const generateActionTip = computed(() => {
   if (!selectedProviderId.value) return '请先选择模型'
-  if (!hasRequirementContent.value) return '请先描述需求，描述后即可生成表结构'
+  if (!hasRequirementContent.value) return '请先描述需求，发送后即可生成数据关系'
   if (!hasNewRequirementSinceGeneration.value) {
     return `上次生成后没有新需求（${lastGeneratedAtLabel.value}），重新生成不会有变化`
   }
-  return '把对话中确认的实体、字段、关系写入项目；代码请在项目页面生成'
+  return '把对话中确认的实体、字段和它们之间的关系写入项目；代码请在项目页面生成'
 })
 
 const openDiagnosticLogs = async () => {
@@ -1403,8 +1403,8 @@ const handleStartGeneration = async () => {
 
   try {
     await ElMessageBox.confirm(
-      '接下来会把对话中确认的实体、字段和关系写入项目结构。这一步会真正修改项目，代码不会在这里生成。确定继续吗？',
-      '确认生成表结构',
+      '接下来会把对话中确认的实体、字段和它们之间的关系写入项目。这一步会真正修改项目，代码不会在这里生成。确定继续吗？',
+      '确认生成数据关系',
       { type: 'warning', confirmButtonText: '开始写入', cancelButtonText: '再想想' }
     )
   } catch {
@@ -1423,7 +1423,7 @@ const handleStartGeneration = async () => {
 
   // Code mode is the authorization itself, so this message starts the real work without
   // asking the user to confirm again.
-  await handleSend('确认，按已讨论的需求生成表结构')
+  await handleSend('确认，按已讨论的需求生成数据关系')
 }
 
 const formatAttachmentSize = attachment => {
@@ -3884,11 +3884,16 @@ defineExpose({
   color: #b45309;
 }
 
+/* Sits under the composer as its own strip: step one is sending the requirement, so this second
+   step must not live above the input or share the send row. */
 .generate-action {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  padding: 8px 16px 12px;
+  background: var(--app-surface-soft, #f8fafc);
+  border-top: 1px solid var(--app-border, #dbe4ef);
 }
 
 .generate-action .el-button {
