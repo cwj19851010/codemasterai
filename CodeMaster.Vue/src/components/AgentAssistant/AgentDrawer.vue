@@ -38,7 +38,7 @@
         @change="handleAgentModeChange"
       >
         <el-radio-button :value="AGENT_MODE.REQUIREMENTS">需求设计</el-radio-button>
-        <el-radio-button :value="AGENT_MODE.CODE">生成代码</el-radio-button>
+        <el-radio-button :value="AGENT_MODE.CODE">结构生成</el-radio-button>
       </el-radio-group>
       <span class="agent-mode-hint" :class="{ 'is-code': isCodeModeActive }">
         {{ agentModeCopyText.hint }}
@@ -94,25 +94,6 @@
           <el-button v-else type="primary" plain style="width: 100%" @click="providerDialogVisible = true">
             请先配置模型
           </el-button>
-        </div>
-
-        <div v-if="selectedProjectId" class="context-field workflow-field">
-          <span class="context-label">自动执行</span>
-          <div class="workflow-auto-toggle">
-            <span>确认设计后自动执行后续任务</span>
-            <el-switch
-              v-model="autoApproveApprovals"
-              size="small"
-              :disabled="sending || confirmingWorkPlan || applyingWorkPlanMetadata"
-              @change="handleWorkflowPreferencesChange"
-            />
-          </div>
-          <small v-if="!embedded && autoApproveApprovals">
-            第一轮给出设计，确认后自动调用 upsert_project_work_plan 并推进所有就绪任务。
-          </small>
-          <small v-if="!embedded && !autoApproveApprovals">
-            第一轮给出设计并等待确认；确认后自动调用 upsert_project_work_plan 并推进所有就绪任务。
-          </small>
         </div>
 
         <div v-if="selectedProjectId && !embedded" class="conversation-field">
@@ -309,8 +290,8 @@
             <div v-else-if="item.kind === 'work-plan-approval'" class="approval-card work-plan-confirmation">
               <div class="work-plan-confirmation-header">
                 <div>
-                  <strong>{{ autoApprovalEnabled ? '正在按任务顺序执行' : '完整方案已准备' }}</strong>
-                  <span>{{ autoApprovalEnabled ? '系统会自动完成可执行任务' : '确认后将自动按顺序执行' }}</span>
+                  <strong>完整方案已准备</strong>
+                  <span>确认后将按任务依赖顺序执行</span>
                 </div>
                 <div class="work-plan-change-summary">
                   <el-tag type="success" size="small">新增 {{ workPlan.changeSummary?.added || 0 }}</el-tag>
@@ -345,9 +326,8 @@
                 <pre>{{ formatJsonValue(workPlan.standardJson) }}</pre>
               </details>
               <div class="approval-actions">
-                <span>{{ autoApprovalEnabled ? '当前模式会自动执行，无需再次确认。' : '确认一次后，后续任务会按依赖自动执行。' }}</span>
+                <span>确认一次后，后续任务会按依赖自动执行。</span>
                 <el-button
-                  v-if="!autoApprovalEnabled"
                   type="primary"
                   :loading="confirmingWorkPlan"
                   :disabled="!workPlan.contentHash"
@@ -360,12 +340,12 @@
               <div class="approval-header">
                 <div>
                   <strong>{{ toolTitle(item.value.toolName) }}</strong>
-                  <span>{{ approvalStatusLabel(item.value.status, autoApprovalEnabled) }}</span>
+                  <span>{{ approvalStatusLabel(item.value.status) }}</span>
                 </div>
                 <div class="approval-status-tags">
                   <el-tag v-if="!item.isCurrentPlan" size="small" type="info">历史变更</el-tag>
                   <el-tag size="small" type="warning">
-                    {{ approvalStatusLabel(item.value.status, autoApprovalEnabled) }}
+                    {{ approvalStatusLabel(item.value.status) }}
                   </el-tag>
                 </div>
               </div>
@@ -395,7 +375,7 @@
                 <div class="change-set-counts">
                   <el-tag size="small">任务 {{ workPlan?.activeBatch?.taskIds?.length || 0 }}</el-tag>
                   <el-tag size="small" type="info">{{ workPlan?.activeBatch?.executionLocation || 'Client' }}</el-tag>
-                  <el-tag size="small" type="info">{{ approvalStatusLabel(item.value.status, autoApprovalEnabled) }}</el-tag>
+                  <el-tag size="small" type="info">{{ approvalStatusLabel(item.value.status) }}</el-tag>
                 </div>
               </div>
               <div v-else-if="item.isCurrentPlan && isUiCompositionApproval(item.value.toolName)" class="change-set-overview">
@@ -413,14 +393,14 @@
                 <pre>{{ formatToolInput(item.value.inputJson) }}</pre>
               </details>
               <div class="approval-actions">
-                <span>{{ approvalActionHint(item.value.status, autoApprovalEnabled) }}</span>
+                <span>{{ approvalActionHint(item.value.status) }}</span>
                 <el-button
-                  v-if="!autoApprovalEnabled && item.value.status === 'PendingApproval'"
+                  v-if="item.value.status === 'PendingApproval'"
                   :loading="approvalLoadingId === item.value.id"
                   @click="rejectApproval(item.value)"
                 >拒绝</el-button>
                 <el-button
-                  v-if="!autoApprovalEnabled && (item.value.status === 'PendingApproval' || item.value.status === 'Approved')"
+                  v-if="item.value.status === 'PendingApproval' || item.value.status === 'Approved'"
                   type="primary"
                   :loading="approvalLoadingId === item.value.id || isMetadataApplicationRunning(item.value.id)"
                   :disabled="item.value.status === 'Executing'"
@@ -496,14 +476,14 @@
               <div v-for="task in stage.tasks" :key="task.id || task.taskKey" class="work-task">
                 <div class="work-task-row">
                   <span class="work-task-state" :class="`state-${String(task.status).toLowerCase()}`">
-                    {{ taskStatusLabel(task.status, autoApprovalEnabled) }}
+                    {{ taskStatusLabel(task.status) }}
                   </span>
                   <span class="work-task-title">{{ task.title }}</span>
                   <span v-if="task.unmetDependencyTaskKeys?.length" class="work-task-lock">
                     等待 {{ task.unmetDependencyTaskKeys.join('、') }}
                   </span>
                   <span
-                    v-else-if="task.lastDiagnosis && !(autoApprovalEnabled && task.status === 'WaitingApproval')"
+                    v-else-if="task.lastDiagnosis"
                     class="work-task-diagnosis"
                   >{{ task.lastDiagnosis }}</span>
                 </div>
@@ -562,6 +542,22 @@
       </div>
 
       <div class="composer">
+        <!-- Next step after the requirement is settled: writes the agreed structure into the
+             project. Kept small and above the input so it reads as a suggestion, not the primary
+             send action, and it is gone once the conversation is in structure mode. -->
+        <div v-if="!isCodeModeActive" class="generate-action">
+          <span class="generate-action-tip">{{ generateActionTip }}</span>
+          <el-button
+            size="small"
+            type="primary"
+            :icon="MagicStick"
+            :loading="switchingMode"
+            :disabled="!canSwitchToCodeMode || sending"
+            @click="handleStartGeneration"
+          >
+            生成表结构
+          </el-button>
+        </div>
         <div v-if="pendingAttachments.length" class="composer-attachments">
           <el-tag
             v-for="attachment in pendingAttachments"
@@ -618,20 +614,6 @@
           @change="handleAttachmentPick"
         />
       </div>
-
-      <div v-if="!isCodeModeActive" class="generate-action">
-        <el-button
-          type="primary"
-          size="large"
-          :icon="MagicStick"
-          :loading="switchingMode"
-          :disabled="!canSwitchToCodeMode || sending"
-          @click="handleStartGeneration"
-        >
-          生成代码
-        </el-button>
-        <span class="generate-action-tip">{{ generateActionTip }}</span>
-      </div>
     </div>
 
     <provider-settings-dialog
@@ -678,7 +660,6 @@ import {
   DEFAULT_AGENT_WORKFLOW_MODE,
   executionProgressKey,
   normalizeWorkflowMode,
-  shouldAutoProcessApprovals,
   selectCurrentWorkTask
 } from './workflowMode'
 import request from '@/utils/request'
@@ -823,7 +804,10 @@ const workPlanChanges = computed(() => (workPlan.value?.stages || []).flatMap(st
   })))
 ))
 const workPlanCanConfirm = computed(() => Boolean(workPlan.value?.requiresConfirmation))
-const autoApprovalEnabled = computed(() => shouldAutoProcessApprovals(workflowMode.value, autoApproveApprovals.value))
+// Auto-execution is deliberately disabled: a plan may only run after the user confirms it by
+// hand. The switch was removed from the UI, and this stays false so an old conversation that
+// still has the preference stored cannot resume automatic approval either.
+const autoApprovalEnabled = computed(() => false)
 // Doc phase 6: distinct agent phase tag (WaitingModel / WaitingUser / Blocked / Completed).
 const currentAgentPhase = computed(() => deriveAgentPhase(
   workPlan.value,
@@ -889,11 +873,11 @@ const lastGeneratedAtLabel = computed(() => {
 // one place the user knowingly authorizes writes.
 const generateActionTip = computed(() => {
   if (!selectedProviderId.value) return '请先选择模型'
-  if (!hasRequirementContent.value) return '请先描述需求，描述后即可生成代码'
+  if (!hasRequirementContent.value) return '请先描述需求，描述后即可生成表结构'
   if (!hasNewRequirementSinceGeneration.value) {
     return `上次生成后没有新需求（${lastGeneratedAtLabel.value}），重新生成不会有变化`
   }
-  return '将把当前对话中确认的需求写入项目元数据，然后生成代码'
+  return '把对话中确认的实体、字段、关系写入项目；代码请在项目页面生成'
 })
 
 const openDiagnosticLogs = async () => {
@@ -1419,9 +1403,9 @@ const handleStartGeneration = async () => {
 
   try {
     await ElMessageBox.confirm(
-      '接下来会依据当前对话中已确认的需求写入项目元数据，然后生成代码。这一步会真正修改项目，确定继续吗？',
-      '确认生成代码',
-      { type: 'warning', confirmButtonText: '开始生成', cancelButtonText: '再想想' }
+      '接下来会把对话中确认的实体、字段和关系写入项目结构。这一步会真正修改项目，代码不会在这里生成。确定继续吗？',
+      '确认生成表结构',
+      { type: 'warning', confirmButtonText: '开始写入', cancelButtonText: '再想想' }
     )
   } catch {
     return
@@ -1431,7 +1415,7 @@ const handleStartGeneration = async () => {
     switchingMode.value = true
     await persistAgentMode(AGENT_MODE.CODE, force)
   } catch (error) {
-    ElMessage.error(error?.message || '切换到生成代码页失败')
+    ElMessage.error(error?.message || '切换到结构生成页失败')
     return
   } finally {
     switchingMode.value = false
@@ -1439,7 +1423,7 @@ const handleStartGeneration = async () => {
 
   // Code mode is the authorization itself, so this message starts the real work without
   // asking the user to confirm again.
-  await handleSend('确认，按已讨论的需求开始生成代码')
+  await handleSend('确认，按已讨论的需求生成表结构')
 }
 
 const formatAttachmentSize = attachment => {
@@ -2620,16 +2604,14 @@ const toolTitle = name => ({
   create_entity: '创建实体'
 }[name] || name)
 
-const approvalStatusLabel = (status, automatic = false) => ({
-  PendingApproval: automatic ? '系统正在处理' : '需要你确认',
-  Approved: automatic ? '系统已接收，准备执行' : '已确认，准备执行',
+const approvalStatusLabel = status => ({
+  PendingApproval: '需要你确认',
+  Approved: '已确认，准备执行',
   Executing: '正在执行',
   AwaitingClientExecution: '正在完成项目任务'
 }[status] || status)
 
-const approvalActionHint = (status, automatic) => {
-  if (automatic && status === 'PendingApproval') return '这是自动流程中的中间状态，无需点击；系统会继续处理。'
-  if (automatic) return '当前模式会自动执行，无需再次确认。'
+const approvalActionHint = status => {
   if (status === 'PendingApproval') return '请确认这项变更，确认后会自动按任务依赖继续执行。'
   return '确认已记录，系统正在继续执行。'
 }
@@ -2703,10 +2685,10 @@ const deriveAgentPhase = (plan, sending, pendingToolCount) => {
   return sending.value ? AGENT_PHASES.WAITING_MODEL : AGENT_PHASES.IDLE
 }
 
-const taskStatusLabel = (status, automatic = false) => ({
+const taskStatusLabel = status => ({
   Pending: '等待',
   Ready: '可执行',
-  WaitingApproval: automatic ? '系统处理中' : '需要确认',
+  WaitingApproval: '需要确认',
   Applying: '应用中',
   Generating: '生成中',
   Migrating: '迁移中',
@@ -2964,7 +2946,7 @@ defineExpose({
 // switch remain here, sharing one compact row.
 .agent-layout.is-embedded {
   .context-panel {
-    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 320px);
     gap: 18px;
     padding: 8px 16px;
     align-items: center;
@@ -2984,17 +2966,6 @@ defineExpose({
     white-space: nowrap;
   }
 
-  .workflow-field {
-    // The drawer stacks this block on its own full-width row; embedded it sits beside the
-    // model picker so the strip stays one line tall.
-    grid-column: auto;
-    padding: 6px 10px;
-  }
-
-  .workflow-field .workflow-auto-toggle span {
-    font-size: 12px;
-  }
-
   .agent-scope-hint {
     display: none;
   }
@@ -3011,37 +2982,6 @@ defineExpose({
 
 .context-field {
   min-width: 0;
-}
-
-.workflow-field {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px;
-  border: 1px solid var(--app-border, #dbe4ef);
-  border-radius: 10px;
-  background: var(--app-surface-soft, #f8fafc);
-}
-
-.workflow-field .context-label {
-  margin: 0;
-}
-
-.workflow-field small {
-  grid-column: 1 / -1;
-  color: var(--app-text-muted, #64748b);
-  line-height: 1.5;
-}
-
-.workflow-auto-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  color: var(--app-text-muted, #64748b);
-  font-size: 12px;
 }
 
 .context-label {
@@ -3946,21 +3886,21 @@ defineExpose({
 
 .generate-action {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 0 16px 14px;
-  background: var(--app-header-bg, #fff);
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
 .generate-action .el-button {
-  width: 100%;
+  flex: 0 0 auto;
 }
 
 .generate-action-tip {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--app-text-muted, #94a3b8);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
-  text-align: center;
 }
 
 @keyframes typing {
