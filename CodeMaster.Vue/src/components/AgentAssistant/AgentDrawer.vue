@@ -124,9 +124,6 @@
           </el-tooltip>
         </div>
 
-        <div v-if="selectedProjectId" class="agent-scope-hint">
-          <span>元数据由 Agent 准备；源代码请在项目页面手动生成</span>
-        </div>
       </div>
 
       <div
@@ -599,20 +596,32 @@
         />
       </div>
 
-      <!-- Step two, below the input: sending the requirement is step one, so this can never sit
-           above the composer. It disappears once the conversation is in structure mode. -->
-      <div v-if="!isCodeModeActive" class="generate-action">
-        <span class="generate-action-tip">{{ generateActionTip }}</span>
-        <el-button
-          size="small"
-          type="primary"
-          :icon="MagicStick"
-          :loading="switchingMode"
-          :disabled="!canSwitchToCodeMode || sending"
-          @click="handleStartGeneration"
-        >
-          生成数据关系
-        </el-button>
+      <!-- The whole delivery flow, so the Agent never looks like the thing that writes code:
+           steps 1-2 happen here, steps 3-4 happen on the project page. -->
+      <div class="agent-flow">
+        <div class="agent-flow-steps">
+          <span class="flow-step is-here">1 发送需求</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-step is-here">2 生成数据关系</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-step is-project">3 生成代码</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-step is-project">4 迁移数据库</span>
+          <span class="flow-note">3、4 在项目页面完成</span>
+        </div>
+        <div v-if="!isCodeModeActive" class="agent-flow-row">
+          <span class="generate-action-tip">{{ generateActionTip }}</span>
+          <el-button
+            size="small"
+            type="primary"
+            :icon="MagicStick"
+            :loading="switchingMode"
+            :disabled="!canSwitchToCodeMode || sending"
+            @click="handleStartGeneration"
+          >
+            生成数据关系
+          </el-button>
+        </div>
       </div>
     </div>
 
@@ -2965,10 +2974,6 @@ defineExpose({
     font-size: 11px;
     white-space: nowrap;
   }
-
-  .agent-scope-hint {
-    display: none;
-  }
 }
 
 .context-panel {
@@ -3028,18 +3033,6 @@ defineExpose({
 
 .conversation-delete {
   flex: 0 0 auto;
-}
-
-.agent-scope-hint {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.agent-scope-hint span {
-  color: var(--app-text-muted, #64748b);
-  font-size: 11px;
 }
 
 .project-option,
@@ -3884,19 +3877,63 @@ defineExpose({
   color: #b45309;
 }
 
-/* Sits under the composer as its own strip: step one is sending the requirement, so this second
-   step must not live above the input or share the send row. */
-.generate-action {
+/* Delivery flow strip under the composer: steps 1-2 happen here, steps 3-4 belong to the project
+   page, so the Agent never reads as the thing that writes code. */
+.agent-flow {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 16px 12px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px 10px;
   background: var(--app-surface-soft, #f8fafc);
   border-top: 1px solid var(--app-border, #dbe4ef);
 }
 
-.generate-action .el-button {
+.agent-flow-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--app-text-muted, #94a3b8);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.flow-step {
+  padding: 0 7px;
+  border: 1px solid var(--app-border, #dbe4ef);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.flow-step.is-here {
+  color: var(--app-text, #334155);
+  background: var(--app-header-bg, #fff);
+  font-weight: 600;
+}
+
+/* Dashed because steps 3 and 4 happen outside this panel. */
+.flow-step.is-project {
+  border-style: dashed;
+  color: var(--app-text-muted, #94a3b8);
+}
+
+.flow-arrow {
+  opacity: 0.45;
+}
+
+.flow-note {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.agent-flow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-flow-row .el-button {
   flex: 0 0 auto;
 }
 
