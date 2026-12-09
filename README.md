@@ -25,10 +25,24 @@ It is not a page builder that locks applications into a proprietary runtime. Gen
 | Output | Configuration inside the platform, limited export | Standard ASP.NET Core + Vue 3 source code |
 | Leaving the platform | Usually impossible | Possible — run `dotnet build` / `npm run build` directly |
 | Further development | Limited to what the platform exposes | An ordinary solution you edit as needed |
-| Complex logic | Drag-and-drop runs out and the work stalls | Write it by hand after generation, or keep iterating with the Agent |
+| Complex logic | Drag-and-drop runs out and the work stalls | Write it by hand after generation, or have the Agent adjust the model and regenerate |
 | Data and code ownership | Often stays with the vendor | Stays in your own database and repository |
 
 It behaves more like an engineer who writes a project skeleton in your own stack, rather than a container that boxes your business into someone else's platform.
+
+## What the Agent Actually Does: Define Structure, Not Write Code
+
+CodeMasterAI's Agent takes a different path from the usual "let AI write the code" approach: **the Agent produces structural metadata — projects, entities and fields — and the CodeMaster generator writes the code from that definition.**
+
+| | Typical coding Agent | CodeMasterAI's Agent |
+|---|---|---|
+| What the AI produces | Code files, one-off | Structured definitions of projects, entities and fields |
+| Who writes the code | The model, line by line | The CodeMaster generator, consistently |
+| Consistency | The same request may produce different code twice | The same definition always produces the same code |
+| Change one field | Rewrite related business logic, easy to miss something | Change one definition; the generator knows which files to touch |
+| How to review | Read a diff and guess why the model wrote it that way | Review a structured change set, then approve before it lands |
+
+The full loop: **describe the requirement → the Agent maintains the field structure → a human approves the change set → CodeMaster generates the code → validate with a real build.** The Agent never writes business code directly and never bypasses the generator to edit generated files.
 
 ## Introduction Video
 
@@ -51,7 +65,7 @@ Generate backend, frontend, permissions, menus and migration data
         ↓
 Run and validate the generated application
         ↓
-Iterate through templates, incremental generation or AI agents
+Have the Agent adjust the model, then regenerate incrementally
 ```
 
 You can also skip AI entirely: model by hand in the entity designer and run the same generation pipeline.
@@ -70,7 +84,7 @@ You can also skip AI entirely: model by hand in the entity designer and run the 
 - **Template-driven code generation**: page templates, field controls and child-table templates are stored in the database and can be edited from the UI.
 - **Full and incremental generation**: regenerate clean projects or update existing generated code while preserving user-edited script sections.
 - **Visual page design**: the entity designer covers common Element Plus controls and keeps component trees, properties and related scripts aligned.
-- **MCP integration**: AI agents can create or edit CodeMasterAI projects, modules, entities and fields through MCP instead of writing metadata files directly.
+- **MCP integration**: AI agents create or edit CodeMasterAI projects, modules, entities and fields through MCP — structural metadata only, never generated code.
 - **Tauri + LocalAgent client**: the desktop client can call local capabilities such as project initialization, local code generation and starting generated services.
 - **Multiple databases**: runtime and migration workflows support SQL Server, MySQL, PostgreSQL, SQLite and Oracle through selectable providers.
 - **Multi-tenant foundation**: tenant-aware entities, menu scopes, JWT tenant claims and data-permission hooks are built in.
