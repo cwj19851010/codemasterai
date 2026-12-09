@@ -51,6 +51,14 @@ export const constantRoutes = [
         component: () => import('@/views/profile/mcpToken/index.vue'),
         meta: { title: 'MCP Token', hidden: true, noCache: true }
       },
+      // 全屏 Agent 工作台：左侧项目、右上历史对话、右下对话区。
+      // 静态路由，不依赖后端菜单配置，顶栏按钮直接进入。
+      {
+        path: 'agent/workspace',
+        name: 'AgentWorkspace',
+        component: () => import('@/views/agent/workspace.vue'),
+        meta: { title: 'Agent 工作台', hidden: true, noCache: true }
+      },
       // 通用打印报表运行页（任务 5.5）：全量版按 templateId + 参数加载
       ...(printPreviewRoute ? [printPreviewRoute] : []),
       // EntityDesigner 路由由菜单数据库动态加载

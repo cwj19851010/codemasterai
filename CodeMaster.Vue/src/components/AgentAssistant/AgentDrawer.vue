@@ -1,11 +1,13 @@
 <template>
   <el-drawer
     v-model="visible"
-    size="560px"
+    :size="embedded ? '100%' : '560px'"
     direction="rtl"
-    append-to-body
-    class="codemaster-agent-drawer"
+    :modal="!embedded"
+    :append-to-body="!embedded"
     :show-close="false"
+    :with-header="!embedded"
+    :class="['codemaster-agent-drawer', { 'is-embedded': embedded }]"
   >
     <template #header>
       <div class="drawer-header">
@@ -43,9 +45,9 @@
       </span>
     </div>
 
-    <div class="agent-layout">
+    <div class="agent-layout" :class="{ 'is-embedded': embedded }">
       <div class="context-panel">
-        <div class="context-field project-field">
+        <div v-if="!embedded" class="context-field project-field">
           <span class="context-label">所属项目</span>
           <el-select
             v-model="selectedProjectId"
@@ -105,15 +107,15 @@
               @change="handleWorkflowPreferencesChange"
             />
           </div>
-          <small v-if="autoApproveApprovals">
+          <small v-if="!embedded && autoApproveApprovals">
             第一轮给出设计，确认后自动调用 upsert_project_work_plan 并推进所有就绪任务。
           </small>
-          <small v-else>
+          <small v-if="!embedded && !autoApproveApprovals">
             第一轮给出设计并等待确认；确认后自动调用 upsert_project_work_plan 并推进所有就绪任务。
           </small>
         </div>
 
-        <div v-if="selectedProjectId" class="conversation-field">
+        <div v-if="selectedProjectId && !embedded" class="conversation-field">
           <el-select
             v-model="activeConversationId"
             class="conversation-select"
@@ -576,7 +578,7 @@
         <el-input
           v-model="draft"
           type="textarea"
-          :rows="3"
+          :rows="embedded ? 5 : 3"
           resize="none"
           maxlength="4000"
           :placeholder="agentModeCopyText.placeholder"
@@ -645,7 +647,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ChatDotRound,
@@ -726,12 +728,16 @@ import { isTauriRuntime } from '@/utils/tauriBridge'
 import { isNearBottom } from './chatScroll'
 
 const props = defineProps({
-  modelValue: { type: Boolean, default: false }
+  modelValue: { type: Boolean, default: false },
+  // Embedded mode renders the same conversation surface as a block that fills its parent,
+  // used by the full-page Agent workspace. Project and conversation pickers move to the
+  // page shell in that mode, so the internal ones are hidden to avoid duplicated controls.
+  embedded: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['update:modelValue'])
 
-const visible = ref(props.modelValue)
+const visible = ref(props.embedded || props.modelValue)
 const projects = ref([])
 const providers = ref([])
 const conversations = ref([])
@@ -899,10 +905,13 @@ const openDiagnosticLogs = async () => {
   }
 }
 
-watch(() => props.modelValue, value => { visible.value = value })
+watch(() => props.modelValue, value => {
+  if (props.embedded) return
+  visible.value = value
+})
 watch(approvalScrollSignature, () => scheduleScrollToBottom(), { flush: 'post' })
 watch(visible, async value => {
-  emit('update:modelValue', value)
+  if (!props.embedded) emit('update:modelValue', value)
   if (!value) stopWorkPlanPolling()
   if (value) {
     await loadInitialData()
@@ -934,6 +943,14 @@ const loadWorkPlan = async () => {
     workPlan.value = null
   }
 }
+
+onMounted(async () => {
+  // The drawer loads when it opens; an embedded instance is open from the first paint, so it
+  // has to load by itself or the workspace page would stay empty.
+  if (props.embedded) {
+    await loadInitialData()
+  }
+})
 
 const workPlanProgressStatus = plan => {
   if (!plan) return '正在等待任务计划…'
@@ -2864,6 +2881,48 @@ const formatTime = value => {
   if (!value) return ''
   return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
+
+// Embedded mode hands the project and conversation pickers to the page shell. The shell reads
+// these refs (Vue unwraps them on the exposed proxy) and calls the selectors instead of keeping
+// a second copy of the same data, so both surfaces always agree on what is selected.
+defineExpose({
+  projects,
+  conversations,
+  selectedProjectId,
+  activeConversationId,
+  selectedProviderId,
+  selectProject: async projectId => {
+    if (String(selectedProjectId.value) === String(projectId)) return
+    selectedProjectId.value = projectId
+    await handleProjectChange()
+  },
+  selectConversation: async conversationId => {
+    if (String(activeConversationId.value) === String(conversationId)) return
+    activeConversationId.value = conversationId
+    await handleConversationChange()
+  },
+  startNewConversation,
+  archiveCurrentConversation,
+  // The workspace deletes any row in its own conversation list, not just the active one, and
+  // it owns the confirmation dialog so the two surfaces cannot show it twice.
+  removeConversation: async conversationId => {
+    await deleteConversation(conversationId)
+    if (String(activeConversationId.value) === String(conversationId)) {
+      activeConversationId.value = ''
+      messages.value = []
+      toolExecutions.value = []
+      workPlan.value = null
+    }
+    conversations.value = await getConversations(selectedProjectId.value, executionMode)
+    if (!activeConversationId.value && conversations.value.length > 0) {
+      activeConversationId.value = conversations.value[0].id
+      await loadConversation()
+    }
+  },
+  refreshProjects: async () => {
+    projects.value = (await getProjectList({})) || []
+  }
+})
 </script>
 
 <style scoped lang="scss">
@@ -2898,6 +2957,47 @@ const formatTime = value => {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--app-bg, #f4f7fb);
+}
+
+// Embedded mode gives the conversation most of the page height. The project and conversation
+// pickers already live in the workspace shell, so only the model picker and the auto-execute
+// switch remain here, sharing one compact row.
+.agent-layout.is-embedded {
+  .context-panel {
+    grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+    gap: 18px;
+    padding: 8px 16px;
+    align-items: center;
+  }
+
+  // Label and control share one row here; stacked labels made the strip twice as tall as
+  // the conversation surface could afford.
+  .context-field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+
+  .context-label {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .workflow-field {
+    // The drawer stacks this block on its own full-width row; embedded it sits beside the
+    // model picker so the strip stays one line tall.
+    grid-column: auto;
+    padding: 6px 10px;
+  }
+
+  .workflow-field .workflow-auto-toggle span {
+    font-size: 12px;
+  }
+
+  .agent-scope-hint {
+    display: none;
+  }
 }
 
 .context-panel {
@@ -3902,5 +4002,17 @@ const formatTime = value => {
   .codemaster-agent-drawer.el-drawer {
     width: 100% !important;
   }
+}
+
+// Embedded mode: Element Plus renders the drawer as a fixed-position panel. Inside the Agent
+// workspace it must fill its parent block instead, so the fixed positioning is replaced here
+// rather than duplicating the whole conversation surface in a second component.
+.codemaster-agent-drawer.is-embedded {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0;
+  box-shadow: none;
 }
 </style>
