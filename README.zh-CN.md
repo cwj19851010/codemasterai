@@ -92,6 +92,12 @@ Agent 只输出结构定义（项目、模块、实体、字段、关系、控�
 
 ## 产品截图
 
+### Agent 工作台
+
+左侧项目列表、右上历史对话、下方对话区。四步交付都需要手动点击确认：Agent 维护结构定义，代码由生成器产出，数据库迁移在确认后才执行。
+
+![Agent 工作台](CodeMaster.WebApi/wwwroot/site/images/product-agent-workspace.png)
+
 ### 项目实体管理
 
 ![项目实体管理](CodeMaster.WebApi/wwwroot/site/images/product-project-list.png)

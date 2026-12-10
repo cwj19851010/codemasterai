@@ -139,6 +139,9 @@ public static class PortalText
         ["home.agent.flow.3"] = ("人工审批变更集", "Human approves the change set"),
         ["home.agent.flow.4"] = ("CodeMaster 生成代码", "CodeMaster generates the code"),
         ["home.agent.flow.5"] = ("真实构建验证", "Real build validation"),
+        ["home.agent.shot.alt"] = (
+            "Agent 工作台：左侧项目列表、右上历史对话、下方对话区与四步交付流程",
+            "Agent workspace: projects on the left, conversation history on the top right, chat below and the four-step delivery flow"),
 
         ["home.gallery.template.title"] = ("项目与模板", "Projects and templates"),
         ["home.gallery.template.caption"] = (

@@ -92,6 +92,12 @@ You can also skip AI entirely: model by hand in the entity designer and run the 
 
 ## Screenshots
 
+### Agent Workspace
+
+Projects on the left, conversation history on the top right, and the chat area below. Every step is confirmed by an explicit click: the Agent prepares the structure, the generator writes the code, and the database migration is applied only after confirmation.
+
+![Agent workspace](CodeMaster.WebApi/wwwroot/site/images/product-agent-workspace.png)
+
 ### Project Entity Management
 
 ![Project entity management](CodeMaster.WebApi/wwwroot/site/images/product-project-list.png)
