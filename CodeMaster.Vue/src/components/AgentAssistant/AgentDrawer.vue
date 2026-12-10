@@ -19,6 +19,9 @@
           <el-tooltip v-if="tauriClient" content="打开 Agent 日志" placement="bottom">
             <el-button text circle aria-label="打开 Agent 日志" :icon="FolderOpened" @click="openDiagnosticLogs" />
           </el-tooltip>
+          <el-tooltip v-if="!embedded" content="最大化到 Agent 工作台" placement="bottom">
+            <el-button text circle aria-label="最大化到 Agent 工作台" :icon="FullScreen" @click="openWorkspace" />
+          </el-tooltip>
           <el-tooltip content="新对话" placement="bottom">
             <el-button text circle aria-label="新对话" :icon="EditPen" @click="startNewConversation" />
           </el-tooltip>
@@ -29,21 +32,6 @@
         </div>
       </div>
     </template>
-
-    <div class="agent-mode-bar">
-      <el-radio-group
-        v-model="agentMode"
-        size="small"
-        :disabled="sending || switchingMode"
-        @change="handleAgentModeChange"
-      >
-        <el-radio-button :value="AGENT_MODE.REQUIREMENTS">需求设计</el-radio-button>
-        <el-radio-button :value="AGENT_MODE.CODE">结构生成</el-radio-button>
-      </el-radio-group>
-      <span class="agent-mode-hint" :class="{ 'is-code': isCodeModeActive }">
-        {{ agentModeCopyText.hint }}
-      </span>
-    </div>
 
     <div class="agent-layout" :class="{ 'is-embedded': embedded }">
       <div class="context-panel">
@@ -596,31 +584,53 @@
         />
       </div>
 
-      <!-- The whole delivery flow, so the Agent never looks like the thing that writes code:
-           steps 1-2 happen here, steps 3-4 happen on the project page. -->
+      <!-- The whole delivery flow. Steps 1-2 happen in the conversation, steps 3-4 are manual
+           buttons that run the generator and the migration for the selected project, so the
+           Agent never looks like the thing that writes code. -->
       <div class="agent-flow">
         <div class="agent-flow-steps">
           <span class="flow-step is-here">1 发送需求</span>
           <span class="flow-arrow">→</span>
           <span class="flow-step is-here">2 生成数据关系</span>
           <span class="flow-arrow">→</span>
-          <span class="flow-step is-project">3 生成代码</span>
+          <span class="flow-step is-here">3 生成代码</span>
           <span class="flow-arrow">→</span>
-          <span class="flow-step is-project">4 迁移数据库</span>
-          <span class="flow-note">3、4 在项目页面完成</span>
+          <span class="flow-step is-here">4 迁移数据库</span>
+          <span class="flow-note">3、4 需手动点击执行</span>
         </div>
-        <div v-if="!isCodeModeActive" class="agent-flow-row">
+        <div class="agent-flow-row">
           <span class="generate-action-tip">{{ generateActionTip }}</span>
-          <el-button
-            size="small"
-            type="primary"
-            :icon="MagicStick"
-            :loading="switchingMode"
-            :disabled="!canSwitchToCodeMode || sending"
-            @click="handleStartGeneration"
-          >
-            生成数据关系
-          </el-button>
+          <div class="agent-flow-actions">
+            <el-button
+              v-if="!isCodeModeActive"
+              size="small"
+              type="primary"
+              :icon="MagicStick"
+              :loading="switchingMode"
+              :disabled="!canSwitchToCodeMode || sending"
+              @click="handleStartGeneration"
+            >
+              生成数据关系
+            </el-button>
+            <el-button
+              size="small"
+              type="success"
+              :loading="generatingProjectCode"
+              :disabled="!canRunProjectAction"
+              @click="handleGenerateProjectCode"
+            >
+              生成代码
+            </el-button>
+            <el-button
+              size="small"
+              type="warning"
+              :loading="migratingDatabase"
+              :disabled="!canRunProjectAction"
+              @click="handleMigrateDatabase"
+            >
+              迁移数据库
+            </el-button>
+          </div>
         </div>
       </div>
     </div>
@@ -638,7 +648,8 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ChatDotRound,
@@ -648,6 +659,7 @@ import {
   DocumentCopy,
   EditPen,
   FolderOpened,
+  FullScreen,
   InfoFilled,
   MagicStick,
   Paperclip,
@@ -726,6 +738,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue'])
+const router = useRouter()
 
 const visible = ref(props.embedded || props.modelValue)
 const projects = ref([])
@@ -744,6 +757,10 @@ const autoApproveApprovals = ref(false)
 // default: nothing generates code until the user presses the generate action.
 const agentMode = ref(DEFAULT_AGENT_MODE)
 const switchingMode = ref(false)
+// Steps 3 and 4 of the delivery flow. They run the generator and the migration for the selected
+// project and are only ever started by the user pressing the button.
+const generatingProjectCode = ref(false)
+const migratingDatabase = ref(false)
 const draft = ref('')
 // Documents staged for the next message. They are uploaded immediately (so the server owns
 // the bytes) but only reach the model when the message that carries them is sent.
@@ -854,6 +871,13 @@ const hasRequirementContent = computed(() => messages.value.some(message =>
 const canSwitchToCodeMode = computed(() => Boolean(
   selectedProviderId.value && !switchingMode.value && hasRequirementContent.value
 ))
+const selectedProject = computed(() => projects.value.find(
+  item => String(item.id) === String(selectedProjectId.value)
+))
+// Steps 3 and 4 need a project and must not overlap with each other or with a running turn.
+const canRunProjectAction = computed(() => Boolean(
+  selectedProjectId.value && !sending.value && !generatingProjectCode.value && !migratingDatabase.value
+))
 const activeConversation = computed(() => conversations.value.find(
   item => String(item.id) === String(activeConversationId.value)
 ))
@@ -881,12 +905,14 @@ const lastGeneratedAtLabel = computed(() => {
 // The button states what it will do instead of just saying "generate", because this is the
 // one place the user knowingly authorizes writes.
 const generateActionTip = computed(() => {
+  if (!selectedProjectId.value) return '请先选择项目'
   if (!selectedProviderId.value) return '请先选择模型'
+  if (isCodeModeActive.value) return '数据关系已写入项目，接着用右侧按钮生成代码、迁移数据库'
   if (!hasRequirementContent.value) return '请先描述需求，发送后即可生成数据关系'
   if (!hasNewRequirementSinceGeneration.value) {
     return `上次生成后没有新需求（${lastGeneratedAtLabel.value}），重新生成不会有变化`
   }
-  return '把对话中确认的实体、字段和它们之间的关系写入项目；代码请在项目页面生成'
+  return '把对话中确认的实体、字段和它们之间的关系写入项目'
 })
 
 const openDiagnosticLogs = async () => {
@@ -1236,6 +1262,11 @@ const openCreateWizard = () => {
   wizardVisible.value = true
 }
 
+const openWorkspace = () => {
+  visible.value = false
+  router.push('/agent/workspace')
+}
+
 const handleWizardInitialized = async (projectId) => {
   const queuedDraft = takePendingDraft(pendingDraft)
   wizardVisible.value = false
@@ -1372,21 +1403,6 @@ const persistAgentMode = async (target, force = false) => {
   return true
 }
 
-const handleAgentModeChange = async value => {
-  const target = normalizeAgentMode(value)
-  const previous = agentMode.value
-  if (target === previous) return
-  try {
-    switchingMode.value = true
-    await persistAgentMode(target)
-  } catch (error) {
-    agentMode.value = previous
-    ElMessage.error(error?.message || '切换 Agent 页面失败')
-  } finally {
-    switchingMode.value = false
-  }
-}
-
 /**
  * The single authorization action in the workflow. Everything before it is read-only, so
  * this confirmation is the one place the user knowingly hands over write access. The server
@@ -1433,6 +1449,100 @@ const handleStartGeneration = async () => {
   // Code mode is the authorization itself, so this message starts the real work without
   // asking the user to confirm again.
   await handleSend('确认，按已讨论的需求生成数据关系')
+}
+
+const selectedProjectName = () => selectedProject.value?.displayName ||
+  selectedProject.value?.projectName ||
+  '当前项目'
+
+/**
+ * Step 3. The Agent only maintains metadata, so the code itself is produced by the generator
+ * the user starts here for the whole project.
+ */
+const handleGenerateProjectCode = async () => {
+  if (!canRunProjectAction.value) return
+
+  const projectName = selectedProjectName()
+  try {
+    await ElMessageBox.confirm(
+      `将对项目「${projectName}」的全部实体重新生成前后端代码，生成的文件会被覆盖。确定继续吗？`,
+      '生成代码',
+      { type: 'warning', confirmButtonText: '开始生成', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+
+  generatingProjectCode.value = true
+  const loadingMessage = ElMessage({
+    message: `正在为「${projectName}」生成代码，请稍候...`,
+    type: 'info',
+    duration: 0
+  })
+
+  try {
+    // The endpoint answers with a boolean, while local execution answers with a result object.
+    const result = await generateProjectCode(selectedProjectId.value)
+    if (result === false || result?.success === false) {
+      throw new Error(result?.message || '代码生成失败')
+    }
+    ElMessage.success(result?.message || `「${projectName}」代码生成完成`)
+  } catch (error) {
+    ElMessage.error(`代码生成失败：${error?.message || ''}`)
+  } finally {
+    loadingMessage.close()
+    generatingProjectCode.value = false
+  }
+}
+
+/**
+ * Step 4. Creates the migration and applies it to the target database.
+ */
+const handleMigrateDatabase = async () => {
+  if (!canRunProjectAction.value) return
+
+  const projectName = selectedProjectName()
+  try {
+    await ElMessageBox.confirm(
+      `确认对项目「${projectName}」执行数据库迁移？系统将自动生成迁移脚本并更新数据库。`,
+      '迁移数据库',
+      { type: 'warning', confirmButtonText: '确认迁移', cancelButtonText: '取消' }
+    )
+  } catch {
+    return
+  }
+
+  migratingDatabase.value = true
+  const loadingMessage = ElMessage({
+    message: `正在迁移「${projectName}」数据库，请稍候...`,
+    type: 'info',
+    duration: 0
+  })
+
+  try {
+    const result = await migrateDatabase(selectedProjectId.value)
+    if (result?.success === false) {
+      await ElMessageBox.alert(
+        h('div', null, [
+          h('strong', result.message || '数据库迁移失败'),
+          result.output
+            ? h('pre', {
+              style: 'margin: 8px 0 0; max-height: 300px; overflow-y: auto; white-space: pre-wrap; font-size: 12px;'
+            }, result.output)
+            : null
+        ]),
+        '迁移失败',
+        { type: 'error' }
+      ).catch(() => {})
+      return
+    }
+    ElMessage.success(result?.message || '数据库迁移成功')
+  } catch (error) {
+    ElMessage.error(`迁移请求失败：${error?.message || ''}`)
+  } finally {
+    loadingMessage.close()
+    migratingDatabase.value = false
+  }
 }
 
 const formatAttachmentSize = attachment => {
@@ -3856,29 +3966,8 @@ defineExpose({
   flex: 0 0 auto;
 }
 
-/* Mode switch: requirements is the read-only page, code is the authorized page. */
-.agent-mode-bar {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--app-border, #dbe4ef);
-  background: var(--app-header-bg, #fff);
-}
-
-.agent-mode-hint {
-  color: var(--app-text-muted, #94a3b8);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.agent-mode-hint.is-code {
-  color: #b45309;
-}
-
-/* Delivery flow strip under the composer: steps 1-2 happen here, steps 3-4 belong to the project
-   page, so the Agent never reads as the thing that writes code. */
+/* Delivery flow strip under the composer: steps 1-2 happen in the conversation, steps 3-4 are
+   manual buttons, so the Agent never reads as the thing that writes code. */
 .agent-flow {
   display: flex;
   flex-direction: column;
@@ -3911,12 +4000,6 @@ defineExpose({
   font-weight: 600;
 }
 
-/* Dashed because steps 3 and 4 happen outside this panel. */
-.flow-step.is-project {
-  border-style: dashed;
-  color: var(--app-text-muted, #94a3b8);
-}
-
 .flow-arrow {
   opacity: 0.45;
 }
@@ -3933,8 +4016,17 @@ defineExpose({
   gap: 12px;
 }
 
-.agent-flow-row .el-button {
+.agent-flow-actions {
   flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.agent-flow-actions .el-button {
+  flex: 0 0 auto;
+  margin-left: 0;
 }
 
 .generate-action-tip {

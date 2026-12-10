@@ -55,16 +55,6 @@
               @click="agentVisible = true"
             />
           </el-tooltip>
-          <el-tooltip content="Agent 工作台" placement="bottom">
-            <el-button
-              class="agent-trigger"
-              text
-              circle
-              aria-label="Agent 工作台"
-              :icon="FullScreen"
-              @click="router.push('/agent/workspace')"
-            />
-          </el-tooltip>
 <theme-picker class="header-item" />
           <language-switcher class="header-item" />
           <update-checker v-if="isClient" class="header-item" />
@@ -104,7 +94,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Fold, Expand, ChatDotRound, FullScreen } from '@element-plus/icons-vue'
+import { Fold, Expand, ChatDotRound } from '@element-plus/icons-vue'
 import SidebarItem from './SidebarItem.vue'
 import ThemePicker from './components/ThemePicker.vue'
 import LanguageSwitcher from './components/LanguageSwitcher.vue'
