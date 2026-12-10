@@ -215,7 +215,9 @@ const handleInitialize = async () => {
     }
     initMessage.value = '初始化完成'
     ElMessage.success('项目初始化完成')
-    emit('initialized', project.id)
+    // `project` is a ref; emitting project.id would always send undefined and leave the
+    // caller with an unselected project after initialization.
+    emit('initialized', projectId)
     setTimeout(() => {
       visible.value = false
     }, 600)

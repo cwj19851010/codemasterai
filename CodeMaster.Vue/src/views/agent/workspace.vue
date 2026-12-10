@@ -8,7 +8,7 @@
           <span>Agent 工作台</span>
         </div>
         <el-tooltip content="新建项目" placement="bottom">
-          <el-button text circle :icon="Plus" aria-label="新建项目" @click="goCreateProject" />
+          <el-button text circle :icon="Plus" aria-label="新建项目" @click="openCreateProject" />
         </el-tooltip>
       </div>
 
@@ -36,7 +36,7 @@
 
           <div v-if="!projects.length" class="ws-empty">
             还没有项目
-            <el-button link type="primary" @click="goCreateProject">去创建</el-button>
+            <el-button link type="primary" @click="openCreateProject">去创建</el-button>
           </div>
         </div>
       </el-scrollbar>
@@ -97,18 +97,21 @@
         <agent-drawer ref="agentRef" embedded />
       </div>
     </section>
+
+    <!-- Creating a project happens in place: closing this dialog leaves the user on the workspace. -->
+    <project-create-wizard v-model="createWizardVisible" @initialized="handleProjectCreated" />
   </div>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { ChatLineRound, Delete, EditPen, MagicStick, Plus } from '@element-plus/icons-vue'
 import AgentDrawer from '@/components/AgentAssistant/AgentDrawer.vue'
+import ProjectCreateWizard from '@/components/AgentAssistant/ProjectCreateWizard.vue'
 
-const router = useRouter()
 const agentRef = ref()
+const createWizardVisible = ref(false)
 
 // The embedded drawer owns this state. Reading it through the exposed proxy keeps a single
 // source of truth instead of duplicating the project and conversation lists in the shell.
@@ -161,8 +164,16 @@ const handleRemoveConversation = async conversation => {
   await agentRef.value?.removeConversation(conversation.id)
 }
 
-const goCreateProject = () => {
-  router.push('/codegen/project')
+const openCreateProject = () => {
+  createWizardVisible.value = true
+}
+
+// The wizard owns creation and initialization. Once it reports the new project, refresh the
+// drawer's list and select it, so the workspace stays put instead of sending the user away.
+const handleProjectCreated = async projectId => {
+  createWizardVisible.value = false
+  await agentRef.value?.refreshProjects()
+  await agentRef.value?.selectProject(String(projectId))
 }
 
 const projectInitial = project => {
