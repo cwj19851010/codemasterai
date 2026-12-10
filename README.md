@@ -90,6 +90,18 @@ You can also skip AI entirely: model by hand in the entity designer and run the 
 - **Multi-tenant foundation**: tenant-aware entities, menu scopes, JWT tenant claims and data-permission hooks are built in.
 - **Production-oriented stack**: .NET 10, SqlSugar runtime ORM, EF Core Migrator, Vue 3, Element Plus, Vite, SignalR, Quartz and optional Redis cache.
 
+## Download the Desktop Client
+
+**v1.2.0 is the milestone release: for the first time the Tauri + LocalAgent desktop client ships for all three operating systems.** Download from [codemasterai.top/download](https://www.codemasterai.top/download) or from the [v1.2.0 GitHub release](https://github.com/cwj19851010/codemasterai/releases/tag/v1.2.0).
+
+| Platform | Packages | Notes |
+|---|---|---|
+| **Windows** | `CodeMaster_v1.2.0.exe` (x64, 47.9 MB) | NSIS installer. On SmartScreen choose *More info → Run anyway*. |
+| **macOS** | `CodeMaster_v1.2.0_aarch64.dmg` (63 MB)<br>`CodeMaster_v1.2.0_x64.dmg` (66.2 MB) | Apple Silicon / Intel. Allow it under *Privacy & Security* on first launch. |
+| **Linux** | `CodeMaster_v1.2.0_amd64.deb` / `_arm64.deb` (65–67 MB)<br>`CodeMaster_v1.2.0_amd64.AppImage` / `_aarch64.AppImage` (130–134 MB) | `sudo apt install ./CodeMaster_v*.deb`, or `chmod +x` the AppImage. Requires `libwebkit2gtk-4.1`. |
+
+The Windows installer also feeds the Tauri updater manifest at `/download/client/windows/latest.json`.
+
 ## Screenshots
 
 ### Agent Workspace

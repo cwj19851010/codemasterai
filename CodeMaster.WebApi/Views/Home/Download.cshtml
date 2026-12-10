@@ -1,38 +1,88 @@
+@using CodeMaster.WebApi.Models
 @{
-    var clientDownloadUrl = ViewData["ClientDownloadUrl"] as string ?? "/download/client/windows/latest";
-    var clientDownloadVersion = ViewData["ClientDownloadVersion"] as string;
-    var clientDownloadFileName = ViewData["ClientDownloadFileName"] as string;
-    var clientDownloadSize = ViewData["ClientDownloadSize"] as string;
-    var clientDownloadPublishedAt = ViewData["ClientDownloadPublishedAt"] as string;
-    var clientVersionLabel = string.IsNullOrWhiteSpace(clientDownloadVersion)
-        ? L["home.version.pending"]
-        : L.T("home.version.latest", clientDownloadVersion);
-    var clientVersionParts = new System.Collections.Generic.List<string> { clientVersionLabel };
-    if (!string.IsNullOrWhiteSpace(clientDownloadSize)) clientVersionParts.Add(clientDownloadSize);
-    if (!string.IsNullOrWhiteSpace(clientDownloadPublishedAt)) clientVersionParts.Add(clientDownloadPublishedAt);
-    var clientVersionMeta = string.Join(" · ", clientVersionParts);
+    var catalog = ViewData["ClientDownloads"] as ClientDownloadCatalog ?? new ClientDownloadCatalog(null, null, null, null, Array.Empty<ClientDownloadPlatform>());
+    var isMilestone = ViewData["ClientDownloadIsMilestone"] as bool? ?? false;
+    var clientDownloadVersion = catalog.Version;
+    var clientDownloadPublishedAt = catalog.PublishedAt;
     var githubRepositoryUrl = "https://github.com/cwj19851010/codemasterai";
     ViewData["Title"] = L["download.title"];
     ViewData["Description"] = L["download.description"];
+
+    string OsIcon(string key) => key switch
+    {
+        "windows" => "<svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"currentColor\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"8\" height=\"8\" rx=\"1.6\"/><rect x=\"13\" y=\"3\" width=\"8\" height=\"8\" rx=\"1.6\"/><rect x=\"3\" y=\"13\" width=\"8\" height=\"8\" rx=\"1.6\"/><rect x=\"13\" y=\"13\" width=\"8\" height=\"8\" rx=\"1.6\"/></svg>",
+        "macos" => "<svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"11\" rx=\"2.2\"/><path d=\"M2 19h20\"/></svg>",
+        _ => "<svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.4\"/><path d=\"M7 9.5l3 3-3 3\"/><path d=\"M13 15.5h4\"/></svg>"
+    };
 }
 
 <section class="page-hero">
     <p class="eyebrow">@L["download.eyebrow"]</p>
     <h1>@L["download.h1"]</h1>
     <p>@L["download.lead"]</p>
+    @if (!string.IsNullOrWhiteSpace(clientDownloadVersion))
+    {
+        <div class="download-release">
+            @if (isMilestone)
+            {
+                <span class="milestone-badge">@L["download.milestone.badge"]</span>
+            }
+            <span class="release-version">v@(clientDownloadVersion)</span>
+            @if (!string.IsNullOrWhiteSpace(clientDownloadPublishedAt))
+            {
+                <span class="release-meta">@clientDownloadPublishedAt</span>
+            }
+            @if (catalog.HasAny)
+            {
+                <span class="release-meta">@L.T("download.release.summary", catalog.PlatformCount, catalog.FileCount)</span>
+            }
+        </div>
+    }
 </section>
 
-<section class="section download-list">
-    <article>
-        <h2>@L["download.client.title"]</h2>
-        <p>@L["download.client.desc"]</p>
-        <p class="download-meta">@clientVersionMeta</p>
-        @if (!string.IsNullOrWhiteSpace(clientDownloadFileName))
-        {
-            <p class="download-file">@clientDownloadFileName</p>
-        }
-        <a class="button primary" href="@clientDownloadUrl">@L["download.client.button"]</a>
-    </article>
+@if (catalog.HasAny)
+{
+    <section class="section download-platforms-section">
+        <div class="section-head">
+            <h2>@L["download.platforms.title"]</h2>
+            <p>@L["download.platforms.lead"]</p>
+        </div>
+        <div class="download-platforms">
+            @foreach (var platform in catalog.Platforms)
+            {
+                var osLabel = L[$"download.platform.{platform.Key}"];
+                var osHint = L[$"download.platform.{platform.Key}.hint"];
+                <article class="download-platform" data-os="@platform.Key">
+                    <header class="download-platform-head">
+                        <span class="download-os-icon" aria-hidden="true">@Html.Raw(OsIcon(platform.Key))</span>
+                        <div>
+                            <h3>@osLabel</h3>
+                            <p>@osHint</p>
+                        </div>
+                    </header>
+                    <ul class="download-files">
+                        @foreach (var file in platform.Files)
+                        {
+                            <li>
+                                <a class="download-file-button @(file.IsPrimary ? "is-primary" : null)"
+                                   href="@file.Url"
+                                   download="@file.FileName"
+                                   title="@file.FileName">
+                                    <span class="download-file-arch">@file.ArchLabel</span>
+                                    <span class="download-file-format">@file.FormatLabel</span>
+                                </a>
+                                <span class="download-file-size">@file.SizeText</span>
+                            </li>
+                        }
+                    </ul>
+                    <p class="download-platform-note">@L[$"download.platform.{platform.Key}.note"]</p>
+                </article>
+            }
+        </div>
+    </section>
+}
+
+<section class="section download-extras">
     <article>
         <h2>@L["download.source.title"]</h2>
         <p>@L["download.source.desc"]</p>

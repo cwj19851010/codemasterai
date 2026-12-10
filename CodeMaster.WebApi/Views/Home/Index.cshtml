@@ -9,8 +9,12 @@
     var giteeRepositoryUrl = "https://gitee.com/cwj19851010/codemasterai";
     var clientVersionLabel = string.IsNullOrWhiteSpace(clientDownloadVersion)
         ? L["home.version.pending"]
-        : L.T("home.version.latest", clientDownloadVersion);
-    var clientVersionMeta = string.IsNullOrWhiteSpace(clientDownloadSize) ? clientVersionLabel : $"{clientVersionLabel} · {clientDownloadSize}";
+        : (ViewData["ClientDownloadIsMilestone"] as bool? ?? false)
+            ? L.T("home.version.milestone", clientDownloadVersion)
+            : L.T("home.version.latest", clientDownloadVersion);
+    var clientVersionMeta = string.IsNullOrWhiteSpace(clientDownloadSize) || (ViewData["ClientDownloadIsMilestone"] as bool? ?? false)
+        ? clientVersionLabel
+        : $"{clientVersionLabel} · {clientDownloadSize}";
 
     ViewData["Title"] = L["home.title"];
     ViewData["Description"] = L["home.description"];

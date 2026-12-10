@@ -12,8 +12,27 @@ namespace CodeMaster.WebApi.Controllers;
 public class HomeController : Controller
 {
     private const string WindowsClientInstallerRelativeDirectory = "downloads/client/windows";
+    private const string ClientDownloadRootRelativeDirectory = "downloads/client";
+
+    /// <summary>
+    /// 被当作里程碑版本的客户端版本号。命中时下载页会打上「里程碑版本」标记，
+    /// 后续换里程碑只改这一处。
+    /// </summary>
+    private const string MilestoneClientVersion = "1.2.0";
+
+    /// <summary>下载页平台顺序：Windows 在前，其次 macOS，最后 Linux。</summary>
+    private static readonly string[] ClientPlatformKeys = ["windows", "macos", "linux"];
+
     private static readonly Regex WindowsClientInstallerNameRegex = new(
         @"^CodeMaster_v(?<version>\d+(?:\.\d+){1,3})\.exe$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 客户端安装包统一命名：CodeMaster_v1.2.0_x64.dmg / CodeMaster_v1.2.0.exe。
+    /// 架构段可省略（Windows 早期安装包没有架构后缀）。
+    /// </summary>
+    private static readonly Regex ClientPackageNameRegex = new(
+        @"^CodeMaster_v(?<version>\d+(?:\.\d+){1,3})(?:[_-](?<arch>[A-Za-z0-9]+))?\.(?<ext>exe|dmg|deb|AppImage)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly IConfiguration _configuration;
@@ -58,17 +77,23 @@ public class HomeController : Controller
         return PhysicalFile(installer.FileInfo.FullName, "application/octet-stream", installer.FileInfo.Name);
     }
 
-    [HttpGet("/download/client/windows/{fileName}")]
-    public IActionResult DownloadWindowsClient(string fileName)
+    [HttpGet("/download/client/{platform}/{fileName}")]
+    public IActionResult DownloadClientPackage(string platform, string fileName)
     {
-        var safeFileName = Path.GetFileName(fileName);
-        if (!string.Equals(fileName, safeFileName, StringComparison.Ordinal) ||
-            TryCreateWindowsClientInstallerCandidate(Path.Combine(GetWindowsClientInstallerDirectory(), safeFileName)) == null)
+        var platformKey = platform?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(platformKey) || !ClientPlatformKeys.Contains(platformKey))
         {
             return NotFound();
         }
 
-        var filePath = Path.Combine(GetWindowsClientInstallerDirectory(), safeFileName);
+        var safeFileName = Path.GetFileName(fileName);
+        if (!string.Equals(fileName, safeFileName, StringComparison.Ordinal) ||
+            !ClientPackageNameRegex.IsMatch(safeFileName))
+        {
+            return NotFound();
+        }
+
+        var filePath = Path.Combine(GetClientPlatformDirectory(platformKey), safeFileName);
         if (!global::System.IO.File.Exists(filePath))
         {
             return NotFound();
@@ -393,7 +418,7 @@ public class HomeController : Controller
         return latest;
     }
 
-    private string GetWindowsClientInstallerDirectory()
+    private string GetClientDownloadRootDirectory()
     {
         var webRootPath = _environment.WebRootPath;
         if (string.IsNullOrWhiteSpace(webRootPath))
@@ -403,8 +428,13 @@ public class HomeController : Controller
 
         return Path.Combine(
             webRootPath,
-            WindowsClientInstallerRelativeDirectory.Replace('/', Path.DirectorySeparatorChar));
+            ClientDownloadRootRelativeDirectory.Replace('/', Path.DirectorySeparatorChar));
     }
+
+    private string GetClientPlatformDirectory(string platformKey)
+        => Path.Combine(GetClientDownloadRootDirectory(), platformKey);
+
+    private string GetWindowsClientInstallerDirectory() => GetClientPlatformDirectory("windows");
 
     private static ClientInstallerCandidate? TryCreateWindowsClientInstallerCandidate(string filePath)
     {
@@ -469,13 +499,177 @@ public class HomeController : Controller
 
     private void SetClientDownloadViewData()
     {
-        var installer = FindLatestWindowsClientInstaller();
-        ViewData["ClientDownloadUrl"] = "/download/client/windows/latest";
+        var catalog = BuildClientDownloadCatalog();
+        var windowsInstaller = catalog.Platforms
+            .FirstOrDefault(platform => platform.Key == "windows")?
+            .Files
+            .FirstOrDefault(file => file.IsPrimary);
+
+        ViewData["ClientDownloads"] = catalog;
+        ViewData["ClientDownloadUrl"] = catalog.WindowsInstallerUrl ?? "/download/client/windows/latest";
         ViewData["ClientDownloadManifestUrl"] = "/download/client/windows/latest.json";
-        ViewData["ClientDownloadVersion"] = installer?.VersionText;
-        ViewData["ClientDownloadFileName"] = installer?.FileInfo.Name;
-        ViewData["ClientDownloadSize"] = installer == null ? null : FormatFileSize(installer.FileInfo.Length);
-        ViewData["ClientDownloadPublishedAt"] = installer?.FileInfo.LastWriteTimeUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        ViewData["ClientDownloadVersion"] = catalog.Version;
+        ViewData["ClientDownloadFileName"] = windowsInstaller?.FileName;
+        ViewData["ClientDownloadSize"] = catalog.WindowsInstallerSize;
+        ViewData["ClientDownloadPublishedAt"] = catalog.PublishedAt;
+        ViewData["ClientDownloadIsMilestone"] = catalog.Version != null &&
+                                                 string.Equals(catalog.Version, MilestoneClientVersion, StringComparison.Ordinal);
+        ViewData["ClientDownloadPlatformCount"] = catalog.PlatformCount;
+    }
+
+    /// <summary>
+    /// 扫描 downloads/client/{windows,macos,linux}，取最高版本，产出下载页要用的全平台清单。
+    /// 目录不存在或没有匹配文件时返回空清单，页面会自动降级。
+    /// </summary>
+    private ClientDownloadCatalog BuildClientDownloadCatalog()
+    {
+        var entries = new List<ClientPackageEntry>();
+        foreach (var platformKey in ClientPlatformKeys)
+        {
+            var directory = GetClientPlatformDirectory(platformKey);
+            if (!Directory.Exists(directory))
+            {
+                continue;
+            }
+
+            foreach (var filePath in Directory.EnumerateFiles(directory, "CodeMaster_v*", SearchOption.TopDirectoryOnly))
+            {
+                var entry = TryCreateClientPackageEntry(platformKey, filePath);
+                if (entry != null)
+                {
+                    entries.Add(entry);
+                }
+            }
+        }
+
+        if (entries.Count == 0)
+        {
+            return new ClientDownloadCatalog(null, null, null, null, Array.Empty<ClientDownloadPlatform>());
+        }
+
+        var latest = entries[0];
+        foreach (var entry in entries)
+        {
+            var comparison = CompareVersionParts(entry.VersionParts, latest.VersionParts);
+            if (comparison > 0 ||
+                (comparison == 0 && entry.FileInfo.LastWriteTimeUtc > latest.FileInfo.LastWriteTimeUtc))
+            {
+                latest = entry;
+            }
+        }
+
+        var platforms = new List<ClientDownloadPlatform>();
+        foreach (var platformKey in ClientPlatformKeys)
+        {
+            var files = entries
+                .Where(entry => entry.PlatformKey == platformKey &&
+                                CompareVersionParts(entry.VersionParts, latest.VersionParts) == 0)
+                .OrderByDescending(entry => entry.IsPrimary)
+                .ThenBy(entry => entry.ArchLabel, StringComparer.Ordinal)
+                .ThenBy(entry => entry.FormatLabel, StringComparer.Ordinal)
+                .Select(entry => new ClientDownloadFile(
+                    entry.FileInfo.Name,
+                    $"/download/client/{platformKey}/{Uri.EscapeDataString(entry.FileInfo.Name)}",
+                    entry.ArchLabel,
+                    entry.FormatLabel,
+                    FormatFileSize(entry.FileInfo.Length),
+                    entry.FileInfo.Length,
+                    entry.IsPrimary))
+                .ToList();
+
+            if (files.Count == 0)
+            {
+                continue;
+            }
+
+            if (!files.Any(file => file.IsPrimary))
+            {
+                files[0] = files[0] with { IsPrimary = true };
+            }
+
+            platforms.Add(new ClientDownloadPlatform(platformKey, files));
+        }
+
+        var primaryWindows = platforms
+            .FirstOrDefault(platform => platform.Key == "windows")?
+            .Files
+            .FirstOrDefault(file => file.IsPrimary);
+
+        return new ClientDownloadCatalog(
+            latest.VersionText,
+            latest.FileInfo.LastWriteTimeUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            primaryWindows?.Url,
+            primaryWindows?.SizeText,
+            platforms);
+    }
+
+    private static ClientPackageEntry? TryCreateClientPackageEntry(string platformKey, string filePath)
+    {
+        var fileName = Path.GetFileName(filePath);
+        var match = ClientPackageNameRegex.Match(fileName);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var versionText = match.Groups["version"].Value;
+        var versionParts = ParseVersionParts(versionText);
+        if (versionParts == null)
+        {
+            return null;
+        }
+
+        var extension = match.Groups["ext"].Value;
+        var formatLabel = extension.ToLowerInvariant() switch
+        {
+            "exe" => "EXE",
+            "dmg" => "DMG",
+            "deb" => "DEB",
+            _ => "AppImage"
+        };
+
+        var archLabel = NormalizeClientArchLabel(match.Groups["arch"].Value, platformKey);
+        var isPrimary = platformKey switch
+        {
+            "windows" => formatLabel == "EXE" && archLabel == "x64",
+            "macos" => formatLabel == "DMG" && archLabel == "ARM64",
+            "linux" => formatLabel == "AppImage" && archLabel == "x64",
+            _ => false
+        };
+
+        return new ClientPackageEntry(
+            platformKey,
+            new FileInfo(filePath),
+            versionText,
+            versionParts,
+            archLabel,
+            formatLabel,
+            isPrimary);
+    }
+
+    private static string NormalizeClientArchLabel(string archRaw, string platformKey)
+    {
+        var arch = archRaw.Trim();
+        if (arch.Length == 0)
+        {
+            // 早期 Windows 安装包没有架构后缀，默认 x64；macOS 通用包则标 Universal。
+            return platformKey == "windows" ? "x64" : "Universal";
+        }
+
+        if (arch.Equals("x64", StringComparison.OrdinalIgnoreCase) ||
+            arch.Equals("amd64", StringComparison.OrdinalIgnoreCase) ||
+            arch.Equals("x86_64", StringComparison.OrdinalIgnoreCase))
+        {
+            return "x64";
+        }
+
+        if (arch.Equals("aarch64", StringComparison.OrdinalIgnoreCase) ||
+            arch.Equals("arm64", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ARM64";
+        }
+
+        return arch.ToUpperInvariant();
     }
 
     private static string FormatFileSize(long bytes)
@@ -499,4 +693,13 @@ public class HomeController : Controller
     }
 
     private sealed record ClientInstallerCandidate(FileInfo FileInfo, string VersionText, int[] VersionParts);
+
+    private sealed record ClientPackageEntry(
+        string PlatformKey,
+        FileInfo FileInfo,
+        string VersionText,
+        int[] VersionParts,
+        string ArchLabel,
+        string FormatLabel,
+        bool IsPrimary);
 }

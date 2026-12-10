@@ -90,6 +90,18 @@ Agent 只输出结构定义（项目、模块、实体、字段、关系、控�
 - **多数据库**：SQL Server、MySQL、PostgreSQL、SQLite、Oracle，按项目部署环境切换。
 - **技术栈**：ASP.NET Core、SqlSugar、EF Core Migrator、SignalR、Quartz、Redis 可选缓存。
 
+## 下载桌面客户端
+
+**v1.2.0 是里程碑版本：Tauri + LocalAgent 桌面客户端第一次同时提供 Windows、macOS 和 Linux 安装包。** 可以从 [codemasterai.top/download](https://www.codemasterai.top/download) 下载，也可以走 [v1.2.0 GitHub Release](https://github.com/cwj19851010/codemasterai/releases/tag/v1.2.0)。
+
+| 平台 | 安装包 | 说明 |
+|---|---|---|
+| **Windows** | `CodeMaster_v1.2.0.exe`（x64，47.9 MB） | NSIS 安装包。SmartScreen 提示时选「更多信息 → 仍要运行」。 |
+| **macOS** | `CodeMaster_v1.2.0_aarch64.dmg`（63 MB）<br>`CodeMaster_v1.2.0_x64.dmg`（66.2 MB） | 分别对应 Apple Silicon 与 Intel，首次启动需在「隐私与安全性」中允许。 |
+| **Linux** | `CodeMaster_v1.2.0_amd64.deb` / `_arm64.deb`（65–67 MB）<br>`CodeMaster_v1.2.0_amd64.AppImage` / `_aarch64.AppImage`（130–134 MB） | `sudo apt install ./CodeMaster_v*.deb`，或给 AppImage `chmod +x` 后直接运行；依赖 `libwebkit2gtk-4.1`。 |
+
+Windows 安装包同时提供 Tauri 自动更新清单：`/download/client/windows/latest.json`。
+
 ## 产品截图
 
 ### Agent 工作台
