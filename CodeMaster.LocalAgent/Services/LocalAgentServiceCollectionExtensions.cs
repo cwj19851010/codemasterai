@@ -32,7 +32,11 @@ public static class LocalAgentServiceCollectionExtensions
 
         var dataProtection = services.AddDataProtection()
             .SetApplicationName("CodeMaster.LocalAgent")
-            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(metadataRoot, "keys")));
+            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(metadataRoot, "keys")))
+            // 本机保存的模型 API Key 用它加密。默认 90 天有效期到期会被自动清理，
+            // 清理后历史密文永久解不开（客户端报 "key ... was not found in the key ring"），
+            // 所以这里显式拉长到 10 年。
+            .SetDefaultKeyLifetime(TimeSpan.FromDays(3650));
         if (OperatingSystem.IsWindows())
             dataProtection.ProtectKeysWithDpapi();
 

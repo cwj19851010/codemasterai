@@ -304,3 +304,5 @@ CodeMaster.Vue/启动下前后端.md
 # Local publish output and superseded frontend bundles
 .publish/
 CodeMaster.Vue/dist-old-*/
+# 带时间戳/状态后缀的临时前端构建产物（dist-2026xxxx、dist-ready-xxx）
+CodeMaster.Vue/dist-*/

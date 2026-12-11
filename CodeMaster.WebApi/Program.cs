@@ -26,6 +26,7 @@ using CodeMaster.Infrastructure.SignalR;
 using CodeMaster.Core.Repositories;
 using CodeMaster.Core.Configuration;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.AspNetCore.DataProtection;
 using CodeMaster.Agent.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -61,6 +62,25 @@ builder.Services.AddSingleton<IDataFilter, DataFilter>();
 
 // 注册 HttpContextAccessor
 builder.Services.AddHttpContextAccessor();
+
+// 数据保护密钥环必须固定在应用数据目录且长期有效。
+// AI 供应商的 API Key 是用它加密后落库的；默认密钥环在服务账户的 HOME 下
+// （Linux 为 $HOME/.aspnet/DataProtection-Keys），一旦服务账户变更、目录被重建，
+// 或旧密钥到期被自动清理，历史密文就永久解不开，表现是所有 Agent 调用报
+// "The key {xxx} was not found in the key ring"。多实例（5000/6000）必须共用同一目录，
+// 否则一个实例加密的 Key 另一个实例读不出来。
+var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
+if (string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+{
+    dataProtectionKeysPath = Path.Combine(
+        builder.Environment.ContentRootPath, "App_Data", "data-protection-keys");
+}
+
+Directory.CreateDirectory(dataProtectionKeysPath);
+builder.Services.AddDataProtection()
+    .SetApplicationName("CodeMaster")
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath))
+    .SetDefaultKeyLifetime(TimeSpan.FromDays(3650));
 
 // Register the built-in CodeMaster Agent runtime and provider adapters.
 builder.Services.AddCodeMasterAgent(builder.Configuration);
