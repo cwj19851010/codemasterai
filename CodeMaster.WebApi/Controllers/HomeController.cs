@@ -18,7 +18,7 @@ public class HomeController : Controller
     /// 被当作里程碑版本的客户端版本号。命中时下载页会打上「里程碑版本」标记，
     /// 后续换里程碑只改这一处。
     /// </summary>
-    private const string MilestoneClientVersion = "1.2.0";
+    private const string MilestoneClientVersion = "1.2.1";
 
     /// <summary>下载页平台顺序：Windows 在前，其次 macOS，最后 Linux。</summary>
     private static readonly string[] ClientPlatformKeys = ["windows", "macos", "linux"];
