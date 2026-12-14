@@ -5,7 +5,7 @@ import { isTauriRuntime } from '@/utils/tauriBridge'
 const CLIENT_CONFIG_KEY = 'codeMasterClientConfig'
 const CLIENT_CONFIG_VERSION = 3
 export const DEFAULT_CODEMASTER_SERVER_BASE_URL =
-  import.meta.env.VITE_CODEMASTER_SERVER_BASE_URL || 'http://101.37.24.154:9000'
+  import.meta.env.VITE_CODEMASTER_SERVER_BASE_URL || 'https://www.codemasterai.top'
 
 export function normalizeCodeMasterServerBaseUrl(value) {
   let raw = String(value || '').trim()
