@@ -12,6 +12,66 @@ import {
 
 const t = (key, params) => i18n.global.t(key, params)
 
+// 登录过期时，401 拦截器已经弹了「登录已过期」，但页面里的 catch 往往还会再弹一条
+// 「查询失败 / 加载失败」，同一个失效请求最终出现两条提示。这里在认证失效提示后的
+// 短时间内吞掉后续的 error 提示，并保证并发的多个 401 只提示一次。
+const AUTH_EXPIRED_TOAST_SUPPRESS_MS = 2000
+const AUTH_EXPIRED_TOAST_INTERVAL_MS = 3000
+
+let rawErrorToast = null
+let errorToastPatched = false
+let suppressErrorToastUntil = 0
+let lastLoginExpiredToastAt = 0
+
+function patchErrorToast() {
+  if (errorToastPatched) return
+  errorToastPatched = true
+  rawErrorToast = ElMessage.error
+  ElMessage.error = (options, appContext) => {
+    if (Date.now() < suppressErrorToastUntil) {
+      return undefined
+    }
+    return rawErrorToast(options, appContext)
+  }
+}
+
+function showLoginExpiredToast() {
+  patchErrorToast()
+  const now = Date.now()
+  suppressErrorToastUntil = now + AUTH_EXPIRED_TOAST_SUPPRESS_MS
+  if (now - lastLoginExpiredToastAt < AUTH_EXPIRED_TOAST_INTERVAL_MS) {
+    return
+  }
+  lastLoginExpiredToastAt = now
+  // 走未被包装的原始方法，避免被上面的抑制窗口吞掉
+  rawErrorToast(t('login_expired'))
+}
+
+async function resetAuthState() {
+  // 清除 Pinia 持久化的数据
+  localStorage.removeItem('user')
+  localStorage.removeItem('permission')
+  try {
+    // 动态导入避免 request ↔ store 的循环依赖
+    const [{ useUserStore }, { usePermissionStore }] = await Promise.all([
+      import('@/stores/user'),
+      import('@/stores/permission')
+    ])
+    const userStore = useUserStore()
+    // 只重置内存状态，不调用 logout()，否则会再次请求 /auth/logout 触发 401 循环
+    userStore.token = ''
+    userStore.userInfo = null
+    userStore.roles = []
+    userStore.permissions = []
+    usePermissionStore().clearRoutes()
+  } catch (e) {
+    console.error('重置登录状态失败:', e)
+  }
+  if (router.currentRoute.value.path !== '/login') {
+    router.push('/login')
+  }
+}
+
 function getServerBaseUrl() {
   if (!isCodeMasterClient()) {
     return ''
@@ -171,11 +231,9 @@ service.interceptors.response.use(
 
     // 处理 401 未授权
     if (error.response && error.response.status === 401) {
-      ElMessage.error(t('login_expired'))
-      // 清除 Pinia 持久化的数据
-      localStorage.removeItem('user')
-      localStorage.removeItem('permission')
-      router.push('/login')
+      showLoginExpiredToast()
+      // 不等待：先让请求按原样 reject，避免拖慢调用方的失败回调
+      resetAuthState()
     } else if (isLongRunningTimeout) {
       // 直接把 axios 原文 "timeout of 180000ms exceeded" 抛给用户既不可读，
       // 又会把一次正常的长时间任务误导成失败；真正的结果由调用方轮询服务端状态得到。
