@@ -17,7 +17,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
-const DEFAULT_SERVER_BASE_URL: &str = "http://101.37.24.154:9000";
+const DEFAULT_SERVER_BASE_URL: &str = "https://www.codemasterai.top";
 const CLIENT_CONFIG_FILE_NAME: &str = "client-config.json";
 const DIAGNOSTIC_LOG_RETENTION_DAYS: u64 = 14;
 const AGENT_CHAT_TIMEOUT_SECONDS: u64 = 300;
