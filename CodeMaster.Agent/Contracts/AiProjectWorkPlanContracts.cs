@@ -211,6 +211,12 @@ public sealed class AiProjectWorkPlanDto
     public DateTime? StartedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public DateTime LastActivityAt { get; set; }
+
+    /// <summary>
+    /// When the plan row was created. A caller uses it to tell a plan this turn produced from a
+    /// plan an earlier turn left behind.
+    /// </summary>
+    public DateTime CreateTime { get; set; }
     public int CompletedTasks { get; set; }
     public int TotalTasks { get; set; }
     public string WorkflowSchemaVersion { get; set; } = "1.0";

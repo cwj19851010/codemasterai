@@ -202,6 +202,22 @@ public sealed class BeginLocalAiChatResult
     public string Instructions { get; set; } = string.Empty;
     public List<AiMessageDto> Messages { get; set; } = new();
     public List<string> AvailableTools { get; set; } = new();
+
+    /// <summary>
+    /// Declarations for every tool this turn may expose: name, description and the parameter
+    /// JSON Schema the server itself would send to a model. A local client builds its tool
+    /// surface from this list and proxies each call back, so a tool added on the server —
+    /// including an extension tool — needs no client change. Empty on servers that predate
+    /// the declarations; those clients fall back to <see cref="AvailableTools"/>.
+    /// </summary>
+    public List<AiAgentToolDeclaration> Tools { get; set; } = new();
+
+    /// <summary>
+    /// Serialized agent session of the previous turn, when it fits the storage bound. A client
+    /// without a cached session restores from this instead of replaying the whole history.
+    /// </summary>
+    public string? SessionJson { get; set; }
+
     public bool RequiresWorkPlan { get; set; }
 
     /// <summary>
@@ -240,6 +256,36 @@ public sealed class CompleteLocalAiChatRequest
     public string RequestId { get; set; } = string.Empty;
     public string ResponseText { get; set; } = string.Empty;
     public int PlanContinuationAttempts { get; set; }
+
+    /// <summary>
+    /// Why the last plan-continuation attempt failed. Without it "the model did not submit a
+    /// plan" is indistinguishable from a provider outage or a rejected tool schema.
+    /// </summary>
+    public string? PlanFailureReason { get; set; }
+
+    /// <summary>Serialized agent session to persist for the next turn.</summary>
+    public string? SessionJson { get; set; }
+
+    /// <summary>Model-call trace (finish reason, text length, tool calls) for message diagnostics.</summary>
+    public object[]? ModelCalls { get; set; }
+
+    /// <summary>
+    /// Non-fatal notes produced while the turn ran on the client, for example "this model cannot
+    /// read images". Explanations, not errors.
+    /// </summary>
+    public List<string> Warnings { get; set; } = new();
+}
+
+/// <summary>
+/// One tool as the server declares it to a local execution client.
+/// </summary>
+public sealed class AiAgentToolDeclaration
+{
+    public string Name { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>JSON Schema of the tool parameters, exactly as the server would send to a model.</summary>
+    public string ParametersSchema { get; set; } = "{}";
 }
 
 public sealed class AiToolExecutionDto

@@ -46,13 +46,24 @@ public static class AiVisionCapabilityProbe
         SysAiProvider provider,
         CancellationToken cancellationToken = default)
     {
-        var key = AiProviderService.DescribeConnection(provider);
-        if (Cache.TryGetValue(key, out var known))
+        using var client = providerFactory.CreateChatClient(provider);
+        return await SupportsVisionAsync(client, AiProviderService.DescribeConnection(provider), cancellationToken);
+    }
+
+    /// <summary>
+    /// Probe against a client the caller already owns. A local execution client holds its model
+    /// connection as settings rather than a provider row, so it supplies its own cache key.
+    /// </summary>
+    public static async Task<bool> SupportsVisionAsync(
+        IChatClient client,
+        string cacheKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (Cache.TryGetValue(cacheKey, out var known))
             return known;
 
         try
         {
-            using var client = providerFactory.CreateChatClient(provider);
             var message = new ChatMessage(ChatRole.User,
             [
                 new TextContent("Reply with OK."),
@@ -63,7 +74,7 @@ public static class AiVisionCapabilityProbe
                 new ChatOptions { MaxOutputTokens = 8 },
                 cancellationToken);
 
-            Cache[key] = true;
+            Cache[cacheKey] = true;
             return true;
         }
         catch (OperationCanceledException)
@@ -73,7 +84,7 @@ public static class AiVisionCapabilityProbe
         }
         catch (Exception exception) when (AiRequestFailure.LooksLikeVisionRejection(exception))
         {
-            Cache[key] = false;
+            Cache[cacheKey] = false;
             return false;
         }
         catch (Exception)

@@ -317,6 +317,39 @@ public sealed class AiProjectPlanTurnTests
         Assert.Equal("17", diagnostic.RootElement.GetProperty("planId").GetString());
     }
 
+    [Fact]
+    public void A_plan_created_during_the_turn_is_the_one_this_turn_produced()
+    {
+        var userMessageAt = new DateTime(2026, 12, 15, 8, 0, 0, DateTimeKind.Utc);
+        var plan = new AiProjectWorkPlanDto { Id = 17, CreateTime = userMessageAt.AddSeconds(30) };
+
+        Assert.True(AiProjectPlanTurn.WasPlanCreatedThisTurn(plan, userMessageAt));
+        Assert.True(AiProjectPlanTurn.IsPlanExpectedThisTurn(true, plan, userMessageAt));
+    }
+
+    [Fact]
+    public void A_plan_left_by_an_earlier_turn_does_not_turn_a_follow_up_into_a_plan_turn()
+    {
+        // The conversation's active plan is returned first, so a follow-up answer in a planned
+        // conversation must not be reported as a failed plan turn and must still be checked
+        // against this request's tool executions.
+        var userMessageAt = new DateTime(2026, 12, 15, 8, 0, 0, DateTimeKind.Utc);
+        var plan = new AiProjectWorkPlanDto { Id = 17, CreateTime = userMessageAt.AddMinutes(-5) };
+
+        Assert.False(AiProjectPlanTurn.WasPlanCreatedThisTurn(plan, userMessageAt));
+        Assert.False(AiProjectPlanTurn.IsPlanExpectedThisTurn(true, plan, userMessageAt));
+    }
+
+    [Fact]
+    public void A_turn_without_any_plan_still_expects_one()
+    {
+        var userMessageAt = new DateTime(2026, 12, 15, 8, 0, 0, DateTimeKind.Utc);
+
+        Assert.False(AiProjectPlanTurn.WasPlanCreatedThisTurn(null, userMessageAt));
+        Assert.True(AiProjectPlanTurn.IsPlanExpectedThisTurn(true, null, userMessageAt));
+        Assert.False(AiProjectPlanTurn.IsPlanExpectedThisTurn(false, null, userMessageAt));
+    }
+
     private sealed class ScriptedChatClient : IChatClient
     {
         private int _step;

@@ -87,4 +87,10 @@ public sealed class AiProviderConnectionSettings
     public string? ApiKey { get; set; }
     public string ModelName { get; set; } = string.Empty;
     public string? ExtraHeadersJson { get; set; }
+
+    /// <summary>
+    /// Tool-calling verdict of the last connection test. Null means the connection was never
+    /// tested, which is treated as supported so an untested configuration keeps working.
+    /// </summary>
+    public bool? SupportsTools { get; set; }
 }

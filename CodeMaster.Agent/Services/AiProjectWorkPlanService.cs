@@ -1046,6 +1046,7 @@ internal sealed class AiProjectWorkPlanService : IAiProjectWorkPlanService
             StartedAt = plan.StartedAt,
             CompletedAt = plan.CompletedAt,
             LastActivityAt = plan.LastActivityAt,
+            CreateTime = plan.CreateTime,
             CompletedTasks = tasks.Count(item => item.Status == AiProjectWorkTaskStatus.Completed),
             TotalTasks = tasks.Count,
             WorkflowSchemaVersion = "1.0",

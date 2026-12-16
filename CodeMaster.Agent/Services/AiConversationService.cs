@@ -651,7 +651,9 @@ internal sealed class AiConversationService : IAiConversationService
                     fieldTypeSnapshot),
                 Messages = messages,
                 RequiresWorkPlan = requiresPlan,
-                AvailableTools = tools.Select(item => item.Name).Where(name => !string.IsNullOrWhiteSpace(name)).ToList()
+                AvailableTools = tools.Select(item => item.Name).Where(name => !string.IsNullOrWhiteSpace(name)).ToList(),
+                Tools = AiAgentToolProxy.Describe(tools),
+                SessionJson = conversation.SessionJson
             };
         }
         finally
@@ -727,9 +729,6 @@ internal sealed class AiConversationService : IAiConversationService
 
     public async Task<AiChatResult> CompleteLocalAsync(CompleteLocalAiChatRequest input)
     {
-        if (string.IsNullOrWhiteSpace(input.ResponseText))
-            throw new ArgumentException("Assistant response is required.");
-
         var requestId = NormalizeRequestId(input.RequestId);
         var gate = await AcquireConversationGateAsync(input.ConversationId);
         try
@@ -749,19 +748,28 @@ internal sealed class AiConversationService : IAiConversationService
 
             var userMessage = await GetMessageByRequestAsync(conversation.Id, requestId, "user")
                 ?? throw new InvalidOperationException("The local Agent request has not been started.");
-            var responseText = await ReconcileResponseWithToolEvidenceAsync(
-                conversation,
-                requestId,
-                input.ResponseText.Trim());
             // The mode decides whether a plan was expected, exactly as it does on the server
             // path. Re-deriving this from keywords would let a requirements turn be reported
             // as a failed plan.
             var preferences = AiWorkflowPreferencesStore.Read(conversation.ContextSummary);
-            var planRequested = preferences.IsCodeMode &&
-                                !AiTurnToolSelector.IsWorkPlanRepairRequest(userMessage.Content);
-            var plan = planRequested ? await _workPlanService.GetForRequestAsync(conversation.ProjectId, conversation.Id, requestId) : null;
+            var planTurn = preferences.IsCodeMode &&
+                           !AiTurnToolSelector.IsWorkPlanRepairRequest(userMessage.Content);
+            var plan = planTurn ? await _workPlanService.GetForRequestAsync(conversation.ProjectId, conversation.Id, requestId) : null;
+            // GetForRequestAsync returns the conversation's active plan first, so an older plan
+            // must not be mistaken for one this turn produced: a follow-up turn in a planned
+            // conversation is an ordinary answer, and the server path checks it against the tool
+            // executions of this request instead of letting it stand unverified.
+            var planCreatedThisTurn = AiProjectPlanTurn.WasPlanCreatedThisTurn(plan, userMessage.CreateTime);
+            var planRequested = AiProjectPlanTurn.IsPlanExpectedThisTurn(planTurn, plan, userMessage.CreateTime);
+            var responseText = input.ResponseText.Trim();
             if (planRequested && plan == null)
-                responseText = AiProjectPlanTurn.UnfulfilledMessage;
+                responseText = AiProjectPlanTurn.BuildUnfulfilledMessageFromReason(input.PlanFailureReason);
+            if (string.IsNullOrWhiteSpace(responseText))
+                responseText = await BuildEmptyResponseFallbackAsync(conversation, requestId);
+            // A plan this turn saved owns the message. Every other turn may be replaced by what the
+            // recorded tool executions actually did, exactly as on the server path.
+            if (!planCreatedThisTurn)
+                responseText = await ReconcileResponseWithToolEvidenceAsync(conversation, requestId, responseText);
             var localTools = await _toolFactory.CreateToolsAsync(conversation.Id, conversation.ProjectId, requestId);
             var assistantMessage = await InsertMessageAsync(
                 conversation,
@@ -769,8 +777,12 @@ internal sealed class AiConversationService : IAiConversationService
                 Truncate(responseText, 8000),
                 requestId,
                 AiProjectPlanTurn.BuildDiagnostics(localTools.Select(tool => tool.Name), planRequested,
-                    new AiProjectPlanTurnResult(plan, Math.Clamp(input.PlanContinuationAttempts, 0, AiProjectPlanTurn.MaximumContinuationAttempts))));
+                    planRequested
+                        ? new AiProjectPlanTurnResult(plan, Math.Clamp(input.PlanContinuationAttempts, 0, AiProjectPlanTurn.MaximumContinuationAttempts))
+                        : null,
+                    modelCalls: input.ModelCalls));
 
+            conversation.SessionJson = NormalizeSessionJson(input.SessionJson);
             conversation.LastMessageAt = DateTime.UtcNow;
             conversation.UpdateUserId = _currentUser.UserId;
             conversation.UpdateBy = _currentUser.UserName;
@@ -782,7 +794,8 @@ internal sealed class AiConversationService : IAiConversationService
             return new AiChatResult
             {
                 Message = assistantMessage,
-                PendingApprovals = await GetPendingApprovalsAsync(conversation.Id)
+                PendingApprovals = await GetPendingApprovalsAsync(conversation.Id),
+                Warnings = input.Warnings
             };
         }
         finally
@@ -894,15 +907,15 @@ internal sealed class AiConversationService : IAiConversationService
 
         if (requiresPlan)
             AiProjectPlanTurn.EnsureCapability(tools.Select(tool => tool.Name), provider.SupportsTools);
-        var requiredGroundingTool = provider.SupportsTools
-            ? requiresPlan
-                ? CodeMasterAgentToolCatalog.SubmitBusinessPlan
-                : preferences.IsCodeMode
-                    ? DetermineRequiredGroundingTool(userMessage.Content, preferences)
-                    : null
-            : null;
-        if (!tools.Any(tool => tool.Name == requiredGroundingTool))
-            requiredGroundingTool = null;
+        var requiredGroundingTool = AiTurnGroundingPolicy.Resolve(
+            tools,
+            provider.SupportsTools
+                ? requiresPlan
+                    ? CodeMasterAgentToolCatalog.SubmitBusinessPlan
+                    : preferences.IsCodeMode
+                        ? DetermineRequiredGroundingTool(userMessage.Content, preferences)
+                        : null
+                : null);
         var runOptions = AiChatClientFactory.CreateRunOptions(provider.CompatibilityMode, requiredGroundingTool);
         // 只在真正执行/继续计划时注入字段类型快照：新建计划时模型本来就会重新读元数据。
         var fieldTypeSnapshot = requiresPlan || isWorkPlanRepair || requirementsOnly
@@ -922,7 +935,7 @@ internal sealed class AiConversationService : IAiConversationService
             tools,
             provider.CompatibilityMode);
 
-        var (session, restored) = await CreateAgentSessionAsync(
+        var (session, restored) = await AiAgentSessionFactory.RestoreOrCreateAsync(
             agent,
             isWorkPlanRepair ? null : conversation.SessionJson);
 
@@ -1041,7 +1054,7 @@ internal sealed class AiConversationService : IAiConversationService
                     phase: "stream_fallback",
                     cancellationToken: cancellationToken);
 
-                (session, restored) = await CreateAgentSessionAsync(
+                (session, restored) = await AiAgentSessionFactory.RestoreOrCreateAsync(
                     agent,
                     isWorkPlanRepair ? null : conversation.SessionJson);
                 response = await RunNonStreamingAsync(
@@ -1083,33 +1096,37 @@ internal sealed class AiConversationService : IAiConversationService
         // into the same server-side tool invocation so tool_choice support is
         // not a hard requirement for the business-plan path.
         if (requiresPlan &&
-            await _workPlanService.GetForRequestAsync(conversation.ProjectId, conversation.Id, requestId) == null &&
-            BusinessPlanActionParser.TryParse(response.Text, out var textBusinessPlan))
+            await _workPlanService.GetForRequestAsync(conversation.ProjectId, conversation.Id, requestId) == null)
         {
-            await PublishAsync(
-                publishAsync,
-                requestId,
-                "tool_started",
-                toolName: CodeMasterAgentToolCatalog.SubmitBusinessPlan,
-                message: "模型返回了结构化业务计划，正在由 Agent 编译并保存。",
-                cancellationToken: cancellationToken);
             try
             {
-                var arguments = JsonSerializer.SerializeToElement(textBusinessPlan, AgentJsonSerializer.Options);
-                _ = await _toolFactory.InvokeAsync(
-                    conversation.Id,
-                    conversation.ProjectId,
-                    requestId,
-                    CodeMasterAgentToolCatalog.SubmitBusinessPlan,
-                    arguments,
-                    null);
-                await PublishAsync(
-                    publishAsync,
-                    requestId,
-                    "tool_completed",
-                    toolName: CodeMasterAgentToolCatalog.SubmitBusinessPlan,
-                    message: "业务计划已编译并保存。",
-                    cancellationToken: cancellationToken);
+                await AiProjectPlanTurn.TrySubmitTextPlanAsync(
+                    response.Text,
+                    async (definition, token) =>
+                    {
+                        await PublishAsync(
+                            publishAsync,
+                            requestId,
+                            "tool_started",
+                            toolName: CodeMasterAgentToolCatalog.SubmitBusinessPlan,
+                            message: "模型返回了结构化业务计划，正在由 Agent 编译并保存。",
+                            cancellationToken: token);
+                        _ = await _toolFactory.InvokeAsync(
+                            conversation.Id,
+                            conversation.ProjectId,
+                            requestId,
+                            CodeMasterAgentToolCatalog.SubmitBusinessPlan,
+                            JsonSerializer.SerializeToElement(definition, AgentJsonSerializer.Options),
+                            null);
+                        await PublishAsync(
+                            publishAsync,
+                            requestId,
+                            "tool_completed",
+                            toolName: CodeMasterAgentToolCatalog.SubmitBusinessPlan,
+                            message: "业务计划已编译并保存。",
+                            cancellationToken: token);
+                    },
+                    cancellationToken);
             }
             catch (Exception exception)
             {
@@ -1197,7 +1214,7 @@ internal sealed class AiConversationService : IAiConversationService
             AiProjectPlanTurn.BuildDiagnostics(tools.Select(tool => tool.Name), requiresPlan, planResult,
                 answerResult, chatClient.BuildDiagnostics()));
         var sessionJson = (await agent.SerializeSessionAsync(session)).GetRawText();
-        conversation.SessionJson = sessionJson.Length <= 8000 ? sessionJson : null;
+        conversation.SessionJson = NormalizeSessionJson(sessionJson);
         conversation.LastMessageAt = DateTime.UtcNow;
         conversation.UpdateUserId = _currentUser.UserId;
         conversation.UpdateBy = _currentUser.UserName;
@@ -1216,25 +1233,8 @@ internal sealed class AiConversationService : IAiConversationService
         };
     }
 
-    private static async Task<(AgentSession Session, bool Restored)> CreateAgentSessionAsync(
-        ChatClientAgent agent,
-        string? sessionJson)
-    {
-        if (!string.IsNullOrWhiteSpace(sessionJson))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(sessionJson);
-                return (await agent.DeserializeSessionAsync(document.RootElement.Clone()), true);
-            }
-            catch
-            {
-                // Invalid or incompatible session state is safely rebuilt from persisted messages.
-            }
-        }
-
-        return (await agent.CreateSessionAsync(), false);
-    }
+    private static string? NormalizeSessionJson(string? sessionJson) =>
+        string.IsNullOrWhiteSpace(sessionJson) || sessionJson.Length > 8000 ? null : sessionJson;
 
     private async Task<AgentResponse> RunNonStreamingAsync(
         ChatClientAgent agent,
@@ -1263,22 +1263,7 @@ internal sealed class AiConversationService : IAiConversationService
     internal static string? DetermineRequiredGroundingTool(
         string userContent,
         AiWorkflowPreferences preferences)
-    {
-        var normalized = Regex.Replace(userContent ?? string.Empty, @"\s+", string.Empty);
-        if (normalized.Length == 0 || normalized.Contains("继续讨论", StringComparison.Ordinal) ||
-            normalized.Contains("继续分析", StringComparison.Ordinal))
-            return null;
-        var completionIntent = new[]
-        {
-            "剩余", "进度", "状态", "待办", "还有什么", "继续", "推进",
-            "完成项目", "完成整个项目", "项目完成", "整个项目", "交付", "检查项目", "重新检查"
-        };
-        if (completionIntent.Any(item => normalized.Contains(item, StringComparison.OrdinalIgnoreCase)))
-            return CodeMasterAgentToolCatalog.GetProjectCompletionStatus;
-        return RequiresProjectWorkPlan(userContent)
-            ? CodeMasterAgentToolCatalog.UpsertProjectWorkPlan
-            : null;
-    }
+        => AiTurnGroundingPolicy.DetermineRequiredTool(userContent);
 
     internal static bool RequiresProjectWorkPlan(string? userContent)
         => AiProjectPlanTurn.RequiresPlan(userContent);
@@ -1903,7 +1888,7 @@ internal sealed class AiConversationService : IAiConversationService
             Truncate(responseText, 8000),
             repairRequestId);
         var sessionJson = (await agent.SerializeSessionAsync(session)).GetRawText();
-        conversation.SessionJson = sessionJson.Length <= 8000 ? sessionJson : null;
+        conversation.SessionJson = NormalizeSessionJson(sessionJson);
         conversation.LastMessageAt = DateTime.UtcNow;
         conversation.UpdateUserId = _currentUser.UserId;
         conversation.UpdateBy = _currentUser.UserName;

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using CodeMaster.Agent.Contracts;
 using CodeMaster.LocalAgent.Models;
@@ -54,6 +56,41 @@ public sealed class LocalAiProviderStore
             else if (!string.IsNullOrWhiteSpace(input.ApiKey))
                 record.ProtectedApiKey = _protector.Protect(input.ApiKey.Trim());
 
+            // A capability verdict only describes the connection it was measured against, so a
+            // changed endpoint, model, compatibility mode or key must not keep the old answer.
+            if (!string.Equals(record.CapabilityConnection, DescribeConnection(record), StringComparison.Ordinal))
+            {
+                record.SupportsTools = null;
+                record.CapabilityConnection = null;
+            }
+
+            await PersistAsync(records);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Stores the tool-calling verdict of a local connection test. The server never tests local
+    /// providers, so this is the only place that knows whether a local model can call tools.
+    /// </summary>
+    public async Task SaveCapabilityAsync(string serverBaseUrl, long providerId, bool supportsTools)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var records = await LoadAsync();
+            var normalizedServer = NormalizeServer(serverBaseUrl);
+            var record = records.FirstOrDefault(item =>
+                item.ProviderId == providerId &&
+                string.Equals(item.ServerBaseUrl, normalizedServer, StringComparison.OrdinalIgnoreCase));
+            if (record == null)
+                throw new KeyNotFoundException("The local AI provider configuration was not found. Open model settings and save it again.");
+
+            record.SupportsTools = supportsTools;
+            record.CapabilityConnection = DescribeConnection(record);
             await PersistAsync(records);
         }
         finally
@@ -100,7 +137,8 @@ public sealed class LocalAiProviderStore
                     ? null
                     : _protector.Unprotect(record.ProtectedApiKey),
                 ModelName = record.ModelName,
-                ExtraHeadersJson = record.ExtraHeadersJson
+                ExtraHeadersJson = record.ExtraHeadersJson,
+                SupportsTools = record.SupportsTools
             };
         }
         finally
@@ -108,6 +146,42 @@ public sealed class LocalAiProviderStore
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// Cache key for a probe verdict: the verdict belongs to one model connection, and a changed
+    /// endpoint, model or key must not inherit the previous answer. The secret is hashed so no
+    /// credential ends up in a key that may be logged.
+    /// </summary>
+    internal static string DescribeConnection(AiProviderConnectionSettings settings) => DescribeConnection(
+        settings.ProviderType,
+        settings.CompatibilityMode,
+        settings.BaseUrl,
+        settings.ModelName,
+        settings.ExtraHeadersJson,
+        settings.ApiKey);
+
+    private static string DescribeConnection(LocalAiProviderRecord record) => DescribeConnection(
+        record.ProviderType,
+        record.CompatibilityMode,
+        record.BaseUrl,
+        record.ModelName,
+        record.ExtraHeadersJson,
+        record.ProtectedApiKey);
+
+    private static string DescribeConnection(
+        string? providerType,
+        string? compatibilityMode,
+        string? baseUrl,
+        string? modelName,
+        string? extraHeadersJson,
+        string? secret) => string.Join(
+        "\u001f",
+        providerType ?? string.Empty,
+        compatibilityMode ?? string.Empty,
+        baseUrl ?? string.Empty,
+        modelName ?? string.Empty,
+        extraHeadersJson ?? string.Empty,
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret ?? string.Empty))));
 
     private async Task<List<LocalAiProviderRecord>> LoadAsync()
     {

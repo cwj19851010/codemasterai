@@ -181,12 +181,15 @@ public static class AiProjectPlanTurn
     /// not submit a plan" is indistinguishable from a provider outage, an expired key, or a rejected tool
     /// schema, and the only way to find out was to read server logs.
     /// </summary>
-    public static string BuildUnfulfilledMessage(Exception? lastFailure = null)
-    {
-        if (lastFailure == null)
-            return UnfulfilledMessage;
+    public static string BuildUnfulfilledMessage(Exception? lastFailure = null) =>
+        BuildUnfulfilledMessageFromReason(lastFailure?.GetBaseException().Message);
 
-        var reason = lastFailure.GetBaseException().Message;
+    /// <summary>
+    /// The same message for a reason that crossed a process boundary as text, which is how a
+    /// local execution client reports why its last continuation attempt failed.
+    /// </summary>
+    public static string BuildUnfulfilledMessageFromReason(string? reason)
+    {
         if (string.IsNullOrWhiteSpace(reason))
             return UnfulfilledMessage;
 
@@ -195,6 +198,38 @@ public static class AiProjectPlanTurn
             reason = reason[..maximumReasonLength] + "…";
 
         return $"{UnfulfilledMessage}{Environment.NewLine}{Environment.NewLine}最后一次尝试失败的原因：{reason}";
+    }
+
+    /// <summary>
+    /// True when the plan that was found is the one this turn produced. A plan created earlier
+    /// belongs to a previous turn, so a follow-up answer in a planned conversation is an ordinary
+    /// answer and must still be checked against this request's tool executions.
+    /// </summary>
+    internal static bool WasPlanCreatedThisTurn(AiProjectWorkPlanDto? plan, DateTime userMessageCreatedAt) =>
+        plan != null && plan.CreateTime >= userMessageCreatedAt;
+
+    /// <summary>
+    /// True when this turn was the one expected to save a plan. A conversation that had no plan
+    /// when the turn started expects one; a conversation that already had one does not.
+    /// </summary>
+    internal static bool IsPlanExpectedThisTurn(bool planTurn, AiProjectWorkPlanDto? plan, DateTime userMessageCreatedAt) =>
+        planTurn && (plan == null || WasPlanCreatedThisTurn(plan, userMessageCreatedAt));
+
+    /// <summary>
+    /// Some providers return a valid business plan as JSON text instead of emitting the
+    /// submit_business_plan function call. Both execution paths turn that text into the same tool
+    /// invocation, so tool_choice support is not a hard requirement for the plan path.
+    /// </summary>
+    public static async Task<bool> TrySubmitTextPlanAsync(
+        string? responseText,
+        Func<BusinessPlanDefinition, CancellationToken, Task> submit,
+        CancellationToken cancellationToken = default)
+    {
+        if (!BusinessPlanActionParser.TryParse(responseText, out var definition))
+            return false;
+
+        await submit(definition, cancellationToken);
+        return true;
     }
 
     public static string BuildDiagnostics(IEnumerable<string> availableTools, bool planRequired, AiProjectPlanTurnResult? result,

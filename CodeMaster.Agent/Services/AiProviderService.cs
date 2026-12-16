@@ -231,33 +231,9 @@ internal sealed class AiProviderService : IAiProviderService
         try
         {
             var client = _providerFactory.CreateChatClient(entity);
-            var toolInvoked = false;
-            string CapabilityProbe()
-            {
-                toolInvoked = true;
-                return "CODEMASTER_TOOL_OK";
-            }
-
-            var tool = AIFunctionFactory.Create(
-                (Func<string>)CapabilityProbe,
-                name: "codemaster_capability_probe",
-                description: "Return the CodeMaster provider capability probe result.");
-
-            var agent = AiChatClientFactory.CreateAgent(
-                client,
-                "You are a connectivity probe. Call codemaster_capability_probe exactly once, then reply CODEMASTER_OK.",
-                "CodeMasterProviderProbe",
-                "Connectivity and tool calling capability probe.",
-                [tool],
-                entity.CompatibilityMode);
-
-            var runOptions = AiChatClientFactory.CreateRunOptions(
-                entity.CompatibilityMode,
-                "codemaster_capability_probe");
-            var response = await agent.RunAsync(
-                "Test the configured model connection and tool calling capability.",
-                options: runOptions);
-            var responseText = response.ToString();
+            var probe = await AiProviderCapabilityProbe.ProbeAsync(client, entity.CompatibilityMode);
+            var toolInvoked = probe.ToolsInvoked;
+            var responseText = probe.ResponseText;
             entity.SupportsTools = toolInvoked;
             entity.SupportsStreaming = true;
             entity.LastTestAt = DateTime.UtcNow;

@@ -34,6 +34,17 @@ public static class CodeMasterAgentToolCatalog
 
     /// <summary>Reads a document the user attached to a chat message, by token.</summary>
     public const string ReadAttachment = "read_attachment";
+
+    /// <summary>
+    /// Tools that only prepare a proposal for the user to confirm. A turn that ends right after
+    /// one of them succeeded still produced a usable outcome, so a model failure afterwards must
+    /// not discard it.
+    /// </summary>
+    public static bool IsProposalTool(string? toolName) => toolName is
+        ProposeProjectChangeSet or
+        ProposeUiPageEnhancement or
+        ProposeDictionaryChange or
+        ProposeProjectWorkBatch;
     // Disabled on 2026-10-20: the agent never reads or patches CodeMaster source code.
     // The names stay as a record of the removed tools; nothing registers them any more.
     public const string InspectCodeMasterSource = "inspect_codemaster_source";
@@ -148,7 +159,10 @@ public static class CodeMasterAgentToolCatalog
             // parameter for binary compatibility with extension callers and older tests.
         }
 
-        if (includeWorkPlan && getProjectWorkPlan != null && upsertProjectWorkPlan != null)
+        // The read tools are registered on their own. A new-plan turn exposes get_project_work_plan
+        // without the upsert writer, and a client that coupled the two ended up forcing a tool_choice
+        // on a function it had never declared.
+        if (includeWorkPlan && getProjectWorkPlan != null)
         {
             if (getProjectCompletionStatus != null)
             {
@@ -171,17 +185,20 @@ public static class CodeMasterAgentToolCatalog
                 name: GetProjectWorkPlan,
                 description: "Read the authoritative standard-JSON project plan, including EntityFields, FieldControls, Relations, Views, ComplexPages, and ConsistencyCheck stages, dependency locks, confirmation hash, checkpoints, and diagnostics."));
 
-            tools.Add(new WorkPlanUpsertFunction(AIFunctionFactory.Create(
-                upsertProjectWorkPlan,
-                name: UpsertProjectWorkPlan,
-                description: "Create or update a complete executable task plan. CREATE: omit planId and expectedStructureVersion; the server assigns revision 1. UPDATE: use planId and the exact current integer structureVersion returned by get_project_work_plan (not projectStructureHash or contentHash). Preserve all task definitions when correcting parameters. Use the fixed stages EntityFields, FieldControls, Relations, Views, ComplexPages, ConsistencyCheck; every stage is metadata-only with GenerationMode=None and the agent never generates code. Ordinary plan confirmation and metadata execution follow the conversation workflow; generating the source code is a separate manual action the user triggers from the project page."), upsertProjectWorkPlan));
-
-            if (supersedeProjectWorkPlan != null)
+            if (upsertProjectWorkPlan != null)
             {
-                tools.Add(AIFunctionFactory.Create(
-                    supersedeProjectWorkPlan,
-                    name: SupersedeProjectWorkPlan,
-                    description: "Retire the active work plan as Superseded when its stored task definition is malformed or the plan must be rebuilt. This preserves audit history, requires no active approval batch, and never changes project metadata. Read the plan first and use this only when an update cannot repair the plan."));
+                tools.Add(new WorkPlanUpsertFunction(AIFunctionFactory.Create(
+                    upsertProjectWorkPlan,
+                    name: UpsertProjectWorkPlan,
+                    description: "Create or update a complete executable task plan. CREATE: omit planId and expectedStructureVersion; the server assigns revision 1. UPDATE: use planId and the exact current integer structureVersion returned by get_project_work_plan (not projectStructureHash or contentHash). Preserve all task definitions when correcting parameters. Use the fixed stages EntityFields, FieldControls, Relations, Views, ComplexPages, ConsistencyCheck; every stage is metadata-only with GenerationMode=None and the agent never generates code. Ordinary plan confirmation and metadata execution follow the conversation workflow; generating the source code is a separate manual action the user triggers from the project page."), upsertProjectWorkPlan));
+
+                if (supersedeProjectWorkPlan != null)
+                {
+                    tools.Add(AIFunctionFactory.Create(
+                        supersedeProjectWorkPlan,
+                        name: SupersedeProjectWorkPlan,
+                        description: "Retire the active work plan as Superseded when its stored task definition is malformed or the plan must be rebuilt. This preserves audit history, requires no active approval batch, and never changes project metadata. Read the plan first and use this only when an update cannot repair the plan."));
+                }
             }
         }
 

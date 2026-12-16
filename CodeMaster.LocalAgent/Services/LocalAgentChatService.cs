@@ -15,15 +15,14 @@ namespace CodeMaster.LocalAgent.Services;
 
 public sealed class LocalAgentChatService
 {
-    private const string LocalCompatibilityInstructions = """
-        Local client capability: CreateEntityProposal supports CopyFieldsFromEntityName or CopyFieldsFromEntityId. When the user asks for another entity with the same fields, every supported control, or a repeated full-control test entity, use one copy source and keep Fields empty except for new or overridden foreign-key fields. The local client expands the copied business fields and control bindings before sending the standard proposal to the server. Do not enumerate the copied fields, and do not call get_codegen_catalog or get_entity_blueprint merely to reproduce existing controls. Relations are not copied: create the requested OneToMany or Owned OneToOne relation explicitly. An Owned OneToOne entity is appropriate for an optional extension/detail record that shares the owner's lifecycle and should contain at most one row per owner.
-        """;
-
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true,
         NumberHandling = JsonNumberHandling.AllowReadingFromString
     };
+
+    private static readonly JsonElement EmptyArguments =
+        JsonSerializer.SerializeToElement(new { }, AgentJsonSerializer.Options);
 
     private readonly CodeMasterServerClient _serverClient;
     private readonly LocalAiProviderStore _providerStore;
@@ -62,19 +61,35 @@ public sealed class LocalAgentChatService
     {
         var providerId = GetRequiredLong(request.Payload, "providerId", "id");
         var settings = await _providerStore.GetAsync(request.ServerBaseUrl, providerId);
-        using var client = AiChatClientFactory.Create(settings);
-        var response = await client.GetResponseAsync(
-            new[] { new ChatMessage(ChatRole.User, "Reply with OK.") },
-            new ChatOptions { MaxOutputTokens = 16 });
-        var text = response.Text?.Trim();
-        return LocalExecutionResult.OkData(new AiProviderTestResult
+        try
         {
-            Success = true,
-            SupportsTools = true,
-            SupportsStreaming = true,
-            Message = "Local model connection succeeded.",
-            ResponseText = text
-        });
+            using var client = AiChatClientFactory.Create(settings);
+            var probe = await AiProviderCapabilityProbe.ProbeAsync(client, settings.CompatibilityMode);
+            await _providerStore.SaveCapabilityAsync(request.ServerBaseUrl, providerId, probe.ToolsInvoked);
+            return LocalExecutionResult.OkData(new AiProviderTestResult
+            {
+                Success = true,
+                SupportsTools = probe.ToolsInvoked,
+                SupportsStreaming = true,
+                Message = probe.ToolsInvoked ? "连接与工具调用均正常。" : "连接成功，但未检测到工具调用能力。",
+                ResponseText = probe.ResponseText
+            });
+        }
+        catch (Exception ex)
+        {
+            // The stored flag is what gates plan creation, so a failed test must clear it the
+            // same way the server does instead of leaving a stale "tools work" verdict behind.
+            await _providerStore.SaveCapabilityAsync(request.ServerBaseUrl, providerId, false);
+            var diagnostic = AiRequestFailure.Sanitize(AiRequestFailure.DescribeExceptionChain(ex));
+            return LocalExecutionResult.OkData(new AiProviderTestResult
+            {
+                Success = false,
+                SupportsTools = false,
+                SupportsStreaming = false,
+                Diagnostic = diagnostic,
+                Message = diagnostic
+            });
+        }
     }
 
     public Task<LocalExecutionResult> InvalidateConversationAsync(LocalExecutionRequest request)
@@ -151,9 +166,14 @@ public sealed class LocalAgentChatService
                 return LocalExecutionResult.OkData(begin.CompletedResult);
             }
 
+            if (begin.Tools.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "当前 CodeMaster 服务端没有下发 Agent 工具声明，本机 Agent 无法工作；请升级服务端后重试。");
+            }
+
             var settings = await _providerStore.GetAsync(request.ServerBaseUrl, begin.ProviderId);
             using var chatClient = new AiResponseTraceChatClient(AiChatClientFactory.Create(settings));
-            var availableTools = new HashSet<string>(begin.AvailableTools, StringComparer.Ordinal);
             var currentUserContent = GetCurrentUserContent(begin);
             // The server owns the mode; the sidecar must not re-derive it from keywords.
             var isCodeMode = AiAgentModes.IsCode(begin.AgentMode);
@@ -172,114 +192,62 @@ public sealed class LocalAgentChatService
                     ["projectStructureVersion"] = sessionState.ProjectStructureVersion
                 });
 
-            Task<string> InvokeAsync(string toolName)
-            {
-                var element = JsonSerializer.SerializeToElement(new { }, AgentJsonSerializer.Options);
-                return InvokeRemoteToolAsync(request, begin, toolName, element, sessionState, reportProgress);
-            }
-
-            Task<string> InvokeWithArgumentAsync(string toolName, string parameterName, object value)
-            {
-                var element = JsonSerializer.SerializeToElement(
-                    new Dictionary<string, object?> { [parameterName] = value },
-                    AgentJsonSerializer.Options);
-                return InvokeRemoteToolAsync(request, begin, toolName, element, sessionState, reportProgress);
-            }
-
             string? completedProposalToolName = null;
 
-            async Task<string> InvokeProposalAsync(string toolName, string parameterName, object value)
+            async Task<string> InvokeToolAsync(string toolName, JsonElement arguments)
             {
-                var output = await InvokeWithArgumentAsync(toolName, parameterName, value);
-                completedProposalToolName = toolName;
+                var output = await InvokeRemoteToolAsync(request, begin, toolName, arguments, sessionState, reportProgress);
+                if (CodeMasterAgentToolCatalog.IsProposalTool(toolName))
+                    completedProposalToolName = toolName;
                 return output;
             }
 
-            async Task<string> ProposeProjectChangeSetAsync(ProjectChangeSetProposal proposal)
-            {
-                await ProjectChangeSetFieldCopyExpander.ExpandAsync(
-                    proposal,
-                    async query =>
-                    {
-                        if (!availableTools.Contains(CodeMasterAgentToolCatalog.GetEntityBlueprint))
-                        {
-                            throw new InvalidOperationException(
-                                "The connected CodeMaster server does not expose get_entity_blueprint, " +
-                                "so copied fields cannot be expanded by this client.");
-                        }
+            Task<string> InvokeAsync(string toolName) => InvokeToolAsync(toolName, EmptyArguments);
 
-                        var output = await InvokeWithArgumentAsync(
-                            CodeMasterAgentToolCatalog.GetEntityBlueprint,
-                            "query",
-                            query);
-                        return JsonSerializer.Deserialize<AiEntityBlueprintDto>(output, JsonOptions)
-                               ?? throw new InvalidOperationException(
-                                   "The copied-field source returned an invalid entity blueprint.");
-                    });
-                return await InvokeProposalAsync(
-                    CodeMasterAgentToolCatalog.ProposeProjectChangeSet,
-                    "proposal",
-                    proposal);
+            // The server declares the whole tool surface — names, descriptions and parameter
+            // schemas — so this client needs no knowledge of any individual tool.
+            var tools = AiAgentToolProxy.Create(
+                begin.Tools,
+                (toolName, arguments, _) => InvokeToolAsync(toolName, arguments));
+            if (begin.RequiresWorkPlan)
+                AiProjectPlanTurn.EnsureCapability(tools.Select(tool => tool.Name), settings.SupportsTools ?? true);
+            var requiredGroundingTool = AiTurnGroundingPolicy.Resolve(
+                tools,
+                settings.SupportsTools == false
+                    ? null
+                    : begin.RequiresWorkPlan
+                        ? CodeMasterAgentToolCatalog.SubmitBusinessPlan
+                        : isCodeMode
+                            ? AiTurnGroundingPolicy.DetermineRequiredTool(currentUserContent)
+                            : null);
+            var runOptions = AiChatClientFactory.CreateRunOptions(settings.CompatibilityMode, requiredGroundingTool);
+
+            // Images are only sent when the model can actually read them. Sending them blind is
+            // how an image turn ends up as an opaque upstream 400 the user cannot act on.
+            var warnings = new List<string>();
+            var hasImages = begin.Messages.Any(item => item.Images.Count > 0);
+            var includeImages = hasImages;
+            if (hasImages)
+            {
+                using var probeClient = AiChatClientFactory.Create(settings);
+                includeImages = await AiVisionCapabilityProbe.SupportsVisionAsync(
+                    probeClient,
+                    LocalAiProviderStore.DescribeConnection(settings));
+                if (!includeImages)
+                    warnings.Add($"{AiVisionCapabilityProbe.UnsupportedMessage}{AiVisionCapabilityProbe.UnsupportedSuggestion}");
             }
 
-            var tools = CodeMasterAgentToolCatalog.Create(
-                availableTools.Contains(CodeMasterAgentToolCatalog.GetProjectSummary),
-                () => InvokeAsync(CodeMasterAgentToolCatalog.GetProjectSummary),
-                availableTools.Contains(CodeMasterAgentToolCatalog.GetProjectStructure),
-                () => InvokeAsync(CodeMasterAgentToolCatalog.GetProjectStructure),
-                availableTools.Contains(CodeMasterAgentToolCatalog.GetCodegenCatalog),
-                () => InvokeAsync(CodeMasterAgentToolCatalog.GetCodegenCatalog),
-                availableTools.Contains(CodeMasterAgentToolCatalog.GetEntityBlueprint),
-                query => InvokeWithArgumentAsync(CodeMasterAgentToolCatalog.GetEntityBlueprint, "query", query),
-                availableTools.Contains(CodeMasterAgentToolCatalog.GetUiPageBlueprint),
-                query => InvokeWithArgumentAsync(CodeMasterAgentToolCatalog.GetUiPageBlueprint, "query", query),
-                availableTools.Contains(CodeMasterAgentToolCatalog.GetProjectDictionaries),
-                query => InvokeWithArgumentAsync(CodeMasterAgentToolCatalog.GetProjectDictionaries, "query", query ?? new ProjectDictionaryQuery()),
-                availableTools.Contains(CodeMasterAgentToolCatalog.ProposeProjectChangeSet),
-                ProposeProjectChangeSetAsync,
-                proposal => InvokeProposalAsync(CodeMasterAgentToolCatalog.ProposeUiPageEnhancement, "proposal", proposal),
-                availableTools.Contains(CodeMasterAgentToolCatalog.ProposeDictionaryChange),
-                proposal => InvokeProposalAsync(CodeMasterAgentToolCatalog.ProposeDictionaryChange, "proposal", proposal),
-                includeWorkPlan: availableTools.Contains(CodeMasterAgentToolCatalog.GetProjectWorkPlan) &&
-                                 availableTools.Contains(CodeMasterAgentToolCatalog.UpsertProjectWorkPlan),
-                getProjectWorkPlan: () => InvokeAsync(CodeMasterAgentToolCatalog.GetProjectWorkPlan),
-                getProjectCompletionStatus: availableTools.Contains(CodeMasterAgentToolCatalog.GetProjectCompletionStatus)
-                    ? () => InvokeAsync(CodeMasterAgentToolCatalog.GetProjectCompletionStatus)
-                    : null,
-                getProjectWorkTask: availableTools.Contains(CodeMasterAgentToolCatalog.GetProjectWorkTask)
-                    ? query => InvokeWithArgumentAsync(
-                        CodeMasterAgentToolCatalog.GetProjectWorkTask,
-                        "query",
-                        query ?? new AiProjectWorkTaskQuery())
-                    : null,
-                upsertProjectWorkPlan: input => InvokeWithArgumentAsync(
-                    CodeMasterAgentToolCatalog.UpsertProjectWorkPlan,
-                    "input",
-                    input),
-                includeWorkBatch: availableTools.Contains(CodeMasterAgentToolCatalog.ProposeProjectWorkBatch),
-                proposeProjectWorkBatch: input => InvokeProposalAsync(
-                    CodeMasterAgentToolCatalog.ProposeProjectWorkBatch,
-                    "input",
-                    input),
-                includeSubmitBusinessPlan: availableTools.Contains(CodeMasterAgentToolCatalog.SubmitBusinessPlan),
-                submitBusinessPlan: availableTools.Contains(CodeMasterAgentToolCatalog.SubmitBusinessPlan)
-                    ? input => InvokeWithArgumentAsync(
-                        CodeMasterAgentToolCatalog.SubmitBusinessPlan,
-                        "input",
-                        input)
-                    : null);
-            tools = AiTurnToolSelector.SelectForMode(tools, begin.AgentMode);
-            if (begin.RequiresWorkPlan)
-                AiProjectPlanTurn.EnsureCapability(tools.Select(tool => tool.Name));
-            var runOptions = begin.RequiresWorkPlan
-                ? AiChatClientFactory.CreateRunOptions(settings.CompatibilityMode, CodeMasterAgentToolCatalog.GetProjectWorkPlan)
-                : AiChatClientFactory.CreateRunOptions(settings.CompatibilityMode);
+            var modelMessages = includeImages ? begin.Messages : WithoutImages(begin.Messages);
+            var currentUserMessage = AiConversationHistory.ToChatMessage(GetCurrentUserDto(modelMessages, begin.RequestId));
+            var history = isWorkPlanRepair
+                ? new List<ChatMessage> { currentUserMessage }
+                : AiConversationHistory.BuildBounded(modelMessages);
 
             var runtimeInstructions = (requirementsOnly
                 ? begin.Instructions
                 : isWorkPlanRepair
-                ? $"You are the built-in CodeMaster task-plan repair agent for the fixed conversation. Call get_project_completion_status, then get_project_work_task for the exact blocked task. Read only necessary entity blueprints. Update the existing plan with PreserveUnspecified=true and only that task. Preserve completed and unspecified tasks, never recreate completed entities, and do not ask for confirmation. Reply briefly with the actual result."
-                : begin.Instructions + "\n\n" + LocalCompatibilityInstructions) + (sessionReused
+                ? "You are the built-in CodeMaster task-plan repair agent for the fixed conversation. Call get_project_completion_status, then get_project_work_task for the exact blocked task. Read only necessary entity blueprints. Update the existing plan with PreserveUnspecified=true and only that task. Preserve completed and unspecified tasks, never recreate completed entities, and do not ask for confirmation. Reply briefly with the actual result."
+                : begin.Instructions) + (sessionReused
                 ? "\n\nRuntime session state: the prior Agent session and its tool results were restored. Reuse them for follow-up reasoning. Do not repeat get_project_summary or get_project_structure for an ordinary follow-up when the prior tool result is sufficient. Call get_project_summary only when current metadata must be checked; supported servers will perform a structure-version comparison."
                 : "\n\nRuntime session state: this is a fresh Agent session. For a project-dependent request, load get_project_summary before making metadata claims or proposals.");
             var agent = AiChatClientFactory.CreateAgent(
@@ -289,12 +257,21 @@ public sealed class LocalAgentChatService
                 "CodeMaster project modeling and code generation assistant running on the user's computer.",
                 tools,
                 settings.CompatibilityMode);
-            var messages = isWorkPlanRepair
-                ? [GetCurrentUserMessage(begin)]
-                : AiConversationHistory.BuildBounded(begin.Messages);
-            var session = sessionReused
-                ? sessionState.Session!
-                : await agent.CreateSessionAsync();
+
+            AgentSession session;
+            bool restored;
+            if (sessionReused && sessionState.Session != null)
+            {
+                session = sessionState.Session;
+                restored = true;
+            }
+            else
+            {
+                (session, restored) = await AiAgentSessionFactory.RestoreOrCreateAsync(
+                    agent,
+                    isWorkPlanRepair ? null : begin.SessionJson);
+            }
+
             var modelStopwatch = Stopwatch.StartNew();
             await _diagnostics.WriteAsync(
                 "information",
@@ -310,12 +287,14 @@ public sealed class LocalAgentChatService
                     ["maxRetries"] = settings.ProviderType == AiProviderTypes.OpenAiCompatible
                         ? AiChatClientFactory.OpenAiCompatibleMaxRetries
                         : null,
-                    ["messageCount"] = sessionReused ? 1 : messages.Count,
+                    ["messageCount"] = restored ? 1 : history.Count,
                     ["sessionReused"] = sessionReused,
+                    ["sessionRestoredFromServer"] = restored && !sessionReused,
                     ["projectStructureVersion"] = sessionState.ProjectStructureVersion,
                     ["toolCount"] = tools.Count,
                     ["availableTools"] = tools.Select(tool => tool.Name).ToArray(),
-                    ["requiresWorkPlan"] = begin.RequiresWorkPlan
+                    ["requiresWorkPlan"] = begin.RequiresWorkPlan,
+                    ["imagesIncluded"] = includeImages
                 });
             await ReportProgressAsync(reportProgress, new LocalExecutionProgress
             {
@@ -329,9 +308,9 @@ public sealed class LocalAgentChatService
             try
             {
                 var responseBuilder = new StringBuilder();
-                var streamingResponse = sessionReused
-                    ? agent.RunStreamingAsync(GetCurrentUserMessage(begin), session, options: runOptions)
-                    : agent.RunStreamingAsync(messages, session, options: runOptions);
+                var streamingResponse = restored
+                    ? agent.RunStreamingAsync(currentUserMessage, session, options: runOptions)
+                    : agent.RunStreamingAsync(history, session, options: runOptions);
                 await foreach (var update in streamingResponse)
                 {
                     if (!string.IsNullOrEmpty(update.Text))
@@ -380,12 +359,12 @@ public sealed class LocalAgentChatService
                     ex);
             }
             catch (Exception ex) when (streamedCharacters == 0 &&
-                                       begin.Messages.Any(item => item.Images.Count > 0) &&
+                                       hasImages &&
                                        AiRequestFailure.LooksLikeVisionRejection(ex))
             {
-                // The local model refused the image. Answer with an explanation instead of an
-                // error: retry the same turn without the images so the text part still works,
-                // and say plainly why the pictures were not used.
+                // The local model refused the image even though the probe let it through.
+                // Answer with an explanation instead of an error: retry the same turn without
+                // the images so the text part still works, and say plainly why they were unused.
                 modelStopwatch.Stop();
                 await _diagnostics.WriteAsync(
                     "warning",
@@ -403,32 +382,21 @@ public sealed class LocalAgentChatService
                     Phase = "generating"
                 });
 
-                var textOnly = begin.Messages
-                    .Select(item => new AiMessageDto
-                    {
-                        Id = item.Id,
-                        RequestId = item.RequestId,
-                        Role = item.Role,
-                        Content = item.Content,
-                        MetadataJson = item.MetadataJson,
-                        Sequence = item.Sequence,
-                        CreateTime = item.CreateTime,
-                        Attachments = item.Attachments
-                    })
-                    .ToList();
-
+                var textOnlyMessages = WithoutImages(begin.Messages);
                 session = await agent.CreateSessionAsync();
                 var retryStopwatch = Stopwatch.StartNew();
                 var retryResponse = await agent.RunAsync(
-                    AiConversationHistory.BuildBounded(textOnly),
+                    AiConversationHistory.BuildBounded(textOnlyMessages),
                     session,
                     options: runOptions);
                 retryStopwatch.Stop();
                 var retryText = retryResponse.ToString();
-                responseText = $"{AiVisionCapabilityProbe.UnsupportedMessage}{AiVisionCapabilityProbe.UnsupportedSuggestion}" +
-                               (string.IsNullOrWhiteSpace(retryText)
-                                   ? string.Empty
-                                   : $"{Environment.NewLine}{Environment.NewLine}{retryText}");
+                var visionWarning = $"{AiVisionCapabilityProbe.UnsupportedMessage}{AiVisionCapabilityProbe.UnsupportedSuggestion}";
+                if (!warnings.Contains(visionWarning))
+                    warnings.Add(visionWarning);
+                responseText = string.IsNullOrWhiteSpace(retryText)
+                    ? visionWarning
+                    : $"{visionWarning}{Environment.NewLine}{Environment.NewLine}{retryText}";
 
                 await _diagnostics.WriteAsync(
                     "information",
@@ -461,12 +429,16 @@ public sealed class LocalAgentChatService
                 });
 
                 var fallbackStopwatch = Stopwatch.StartNew();
-                session = await agent.CreateSessionAsync();
-                var fallbackResponse = await agent.RunAsync(messages, session, options: runOptions);
+                (session, restored) = await AiAgentSessionFactory.RestoreOrCreateAsync(
+                    agent,
+                    isWorkPlanRepair ? null : begin.SessionJson);
+                var fallbackResponse = restored || isWorkPlanRepair
+                    ? await agent.RunAsync(currentUserMessage, session, options: runOptions)
+                    : await agent.RunAsync(history, session, options: runOptions);
                 fallbackStopwatch.Stop();
+                // An empty answer is left empty on purpose: the server turns it into the same
+                // evidence-based message the server path shows, instead of a second wording here.
                 responseText = fallbackResponse.ToString();
-                if (string.IsNullOrWhiteSpace(responseText))
-                    responseText = "The model returned an empty response.";
                 await _diagnostics.WriteAsync(
                     "information",
                     "agent.model.completed",
@@ -480,6 +452,7 @@ public sealed class LocalAgentChatService
             }
 
             AiProjectPlanTurnResult? planResult = null;
+            Exception? planFailure = null;
             if (!begin.RequiresWorkPlan && !recoveredAfterProposal)
             {
                 var answer = await AiResponseCompletion.EnsureAsync(
@@ -508,13 +481,35 @@ public sealed class LocalAgentChatService
             }
             if (begin.RequiresWorkPlan)
             {
+                // A provider may answer with the plan as JSON text instead of a tool call. The
+                // server accepts both, so this path must too. A rejected submission is not fatal:
+                // the continuation loop below still gets its attempts, and the reason is kept so
+                // an unsaved plan can say why.
+                if (tools.Any(tool => tool.Name == CodeMasterAgentToolCatalog.SubmitBusinessPlan))
+                {
+                    try
+                    {
+                        await AiProjectPlanTurn.TrySubmitTextPlanAsync(
+                            responseText,
+                            (definition, _) => InvokeToolAsync(
+                                CodeMasterAgentToolCatalog.SubmitBusinessPlan,
+                                JsonSerializer.SerializeToElement(
+                                    new Dictionary<string, object?> { ["input"] = definition },
+                                    AgentJsonSerializer.Options)));
+                    }
+                    catch (Exception ex)
+                    {
+                        planFailure = ex;
+                    }
+                }
+
                 planResult = await AiProjectPlanTurn.EnsureSavedAsync(
                     async _ => JsonSerializer.Deserialize<AiProjectWorkPlanDto?>(
                         await InvokeAsync(CodeMasterAgentToolCatalog.GetProjectWorkPlan), JsonOptions),
                     async (prompt, token) =>
                     {
                         await agent.RunAsync(prompt, session,
-                            options: AiChatClientFactory.CreateRunOptions(settings.CompatibilityMode, CodeMasterAgentToolCatalog.SubmitBusinessPlan),
+                            options: AiChatClientFactory.CreateRunOptions(settings.CompatibilityMode, requiredGroundingTool),
                             cancellationToken: token);
                     },
                     async (_, _) => await ReportProgressAsync(reportProgress, new LocalExecutionProgress
@@ -522,8 +517,9 @@ public sealed class LocalAgentChatService
                         Event = "status",
                         Phase = "generating",
                         Text = "正在保存已确认需求的任务计划。"
-                    }));
-                responseText = AiProjectPlanTurn.BuildOutcomeMessage(planResult.Plan);
+                    }),
+                    reportFailure: (_, exception) => planFailure = exception);
+                responseText = AiProjectPlanTurn.BuildOutcomeMessage(planResult.Plan, planFailure);
                 await ReportProgressAsync(reportProgress, new LocalExecutionProgress
                 {
                     Event = "text_replace",
@@ -538,6 +534,7 @@ public sealed class LocalAgentChatService
                 Phase = "saving"
             });
             var completeStopwatch = Stopwatch.StartNew();
+            var sessionJson = (await agent.SerializeSessionAsync(session)).GetRawText();
             var result = await _serverClient.CompleteLocalAiChatAsync(
                 request.ServerBaseUrl,
                 new CompleteLocalAiChatRequest
@@ -545,7 +542,13 @@ public sealed class LocalAgentChatService
                     ConversationId = begin.ConversationId,
                     RequestId = begin.RequestId,
                     ResponseText = responseText,
-                    PlanContinuationAttempts = planResult?.ContinuationAttempts ?? 0
+                    PlanContinuationAttempts = planResult?.ContinuationAttempts ?? 0,
+                    PlanFailureReason = planFailure == null
+                        ? null
+                        : AiRequestFailure.Sanitize(planFailure.GetBaseException().Message),
+                    SessionJson = sessionJson,
+                    ModelCalls = chatClient.BuildDiagnostics(),
+                    Warnings = warnings
                 },
                 request.AccessToken);
             completeStopwatch.Stop();
@@ -717,11 +720,15 @@ public sealed class LocalAgentChatService
     }
 
     private static AiMessageDto GetCurrentUserDto(BeginLocalAiChatResult begin)
+        => GetCurrentUserDto(begin.Messages, begin.RequestId);
+
+    private static AiMessageDto GetCurrentUserDto(IEnumerable<AiMessageDto> messages, string? requestId)
     {
-        return begin.Messages.LastOrDefault(item =>
+        var list = messages as IList<AiMessageDto> ?? messages.ToList();
+        return list.LastOrDefault(item =>
                    string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase) &&
-                   string.Equals(item.RequestId, begin.RequestId, StringComparison.Ordinal))
-               ?? begin.Messages.LastOrDefault(item =>
+                   string.Equals(item.RequestId, requestId, StringComparison.Ordinal))
+               ?? list.LastOrDefault(item =>
                    string.Equals(item.Role, "user", StringComparison.OrdinalIgnoreCase))
                ?? throw new InvalidOperationException("The current user message is missing from the local Agent context.");
     }
@@ -730,22 +737,23 @@ public sealed class LocalAgentChatService
         => GetCurrentUserDto(begin).Content;
 
     /// <summary>
-    /// The current turn as a model message. Uses the shared converter so images attached to the
-    /// message become multimodal content exactly like they do on the server path.
+    /// The same messages with their image payloads dropped, so a turn can run as text when the
+    /// model cannot read images.
     /// </summary>
-    private static ChatMessage GetCurrentUserMessage(BeginLocalAiChatResult begin)
-        => AiConversationHistory.ToChatMessage(GetCurrentUserDto(begin));
-
-    private static ChatMessage ToChatMessage(AiMessageDto message)
-    {
-        var role = message.Role switch
-        {
-            "assistant" => ChatRole.Assistant,
-            "system" => ChatRole.System,
-            _ => ChatRole.User
-        };
-        return new ChatMessage(role, message.Content);
-    }
+    private static List<AiMessageDto> WithoutImages(IEnumerable<AiMessageDto> messages) =>
+        messages
+            .Select(item => new AiMessageDto
+            {
+                Id = item.Id,
+                RequestId = item.RequestId,
+                Role = item.Role,
+                Content = item.Content,
+                MetadataJson = item.MetadataJson,
+                Sequence = item.Sequence,
+                CreateTime = item.CreateTime,
+                Attachments = item.Attachments
+            })
+            .ToList();
 
     private static T DeserializePayload<T>(JsonElement payload)
     {

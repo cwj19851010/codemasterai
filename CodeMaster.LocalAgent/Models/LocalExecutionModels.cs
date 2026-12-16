@@ -129,5 +129,12 @@ public sealed class LocalAiProviderRecord
     public string ModelName { get; set; } = string.Empty;
     public string? ProtectedApiKey { get; set; }
     public string? ExtraHeadersJson { get; set; }
+
+    /// <summary>Tool-calling verdict of the last local test; null means never tested.</summary>
+    public bool? SupportsTools { get; set; }
+
+    /// <summary>Connection fingerprint the verdict was measured against.</summary>
+    public string? CapabilityConnection { get; set; }
+
     public DateTime UpdateTime { get; set; }
 }
