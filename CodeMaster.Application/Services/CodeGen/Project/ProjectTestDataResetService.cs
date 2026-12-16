@@ -80,7 +80,7 @@ public class ProjectTestDataResetService : IProjectTestDataResetService
     /// source that page designers or the Agent may pick from.
     /// </summary>
     [NonAction]
-    public async Task<ProjectResetResultDto> ResetAsync(long projectId)
+    public async Task<ProjectResetResultDto> ResetAsync(long projectId, bool skipArtifacts = false)
     {
         var project = await _db.Queryable<Project>().InSingleAsync(projectId)
                       ?? throw new BusinessException(StatusCodes.Status404NotFound, "项目不存在");
@@ -127,8 +127,11 @@ public class ProjectTestDataResetService : IProjectTestDataResetService
 
         // 元数据已经清空，磁盘上和生成库里遗留的业务产物也就没有对应的"存活实体"了。
         // 这两步都不在平台库的事务里：文件删不掉 / 生成库连不上不能让已经成功的元数据重置回滚。
-        SweepGeneratedCode(project, result);
-        ResetGeneratedDatabase(project, result);
+        if (!skipArtifacts)
+        {
+            SweepGeneratedCode(project, result);
+            ResetGeneratedDatabase(project, result);
+        }
 
         return result;
     }

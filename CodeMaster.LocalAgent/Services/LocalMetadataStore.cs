@@ -119,6 +119,17 @@ public class LocalMetadataStore
         return Path.Combine(GetMetadataRoot(), "Templates");
     }
 
+    /// <summary>删除某个项目残留的本地临时元数据快照（重置测试数据时调用）。</summary>
+    public void DeleteMetadataFiles(long projectId)
+    {
+        var metadataRoot = GetMetadataRoot();
+        if (!Directory.Exists(metadataRoot))
+            return;
+
+        foreach (var path in Directory.EnumerateFiles(metadataRoot, $"{projectId}.*.metadata.db"))
+            TryDeleteMetadataFiles(path);
+    }
+
     private static void NormalizeAuditFields(IEnumerable<EntityBase> entities)
     {
         foreach (var entity in entities)

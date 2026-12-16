@@ -2167,7 +2167,7 @@ async function handleManualMergeConflict() {
 }
 
 async function handleReimportConflicts() {
-  const inspection = await inspectExternalChange(generationPageId.value)
+  const inspection = await inspectExternalChange(generationPageId.value, generationProjectId.value)
   if (!inspection?.changed) return ElMessage.info('当前 Vue 文件没有可重新导入的外部差异')
   if (!inspection.canImport) return ElMessage.warning(inspection.error || '当前冲突无法安全重新导入')
   await ElMessageBox.confirm(
@@ -2175,7 +2175,7 @@ async function handleReimportConflicts() {
     '重新导入冲突区域',
     { type: 'warning' }
   )
-  const result = await importExternalTemplate(generationPageId.value, true)
+  const result = await importExternalTemplate(generationPageId.value, true, generationProjectId.value)
   if (result?.error) return ElMessage.error(result.error)
   generationVisible.value = false
   ElMessage.success('冲突模板已重新导入，请检查设计器定义后再次生成')
@@ -2257,7 +2257,7 @@ async function handleProjectSynchronize() {
 }
 
 async function handleExternalChange(row) {
-  const inspection = await inspectExternalChange(row.id)
+  const inspection = await inspectExternalChange(row.id, row.projectId)
   if (!inspection?.changed) return ElMessage.success('生成的 Vue 文件没有外部改动')
   if (!inspection.canImport) return ElMessage.warning(inspection.error || '当前外部改动无法安全导入')
   await ElMessageBox.confirm(
@@ -2265,7 +2265,7 @@ async function handleExternalChange(row) {
     '导入外部 Vue 改动',
     { type: 'warning' }
   )
-  const result = await importExternalTemplate(row.id, true)
+  const result = await importExternalTemplate(row.id, true, row.projectId)
   if (result?.error) ElMessage.error(result.error)
   else {
     ElMessage.success('外部模板已导入树形定义，请打开设计器检查并重新生成')

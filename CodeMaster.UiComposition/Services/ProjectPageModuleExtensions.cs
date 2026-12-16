@@ -125,7 +125,8 @@ public sealed class ProjectPageExecutionCompletionHandler : ILocalExecutionCompl
     }
 
     public bool CanHandle(string action) =>
-        string.Equals(action, "generateComplexPage", StringComparison.OrdinalIgnoreCase);
+        string.Equals(action, "generateComplexPage", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(action, "importExternalTemplate", StringComparison.OrdinalIgnoreCase);
 
     public async Task HandleAsync(LocalExecutionCompleteDto input, DateTime completedAt)
     {
@@ -142,6 +143,20 @@ public sealed class ProjectPageExecutionCompletionHandler : ILocalExecutionCompl
         if (input.ProjectId.HasValue && input.ProjectId.Value != page.ProjectId)
             throw new InvalidOperationException("Project page does not belong to the supplied project");
 
+        if (string.Equals(input.Action, "importExternalTemplate", StringComparison.OrdinalIgnoreCase))
+        {
+            // 没有实际导入（例如外部文件未改动或未确认）时不改动服务端状态。
+            if (!completion.Applied)
+                return;
+
+            page.SyncStatus = PageSyncStatus.NeedsSync;
+            page.LastError = null;
+            if (!string.IsNullOrWhiteSpace(completion.LastGeneratedVueHash))
+                page.LastGeneratedVueHash = completion.LastGeneratedVueHash;
+            await _db.Updateable(page).ExecuteCommandAsync();
+            return;
+        }
+
         page.SyncStatus = PageSyncStatus.Generated;
         page.LastGeneratedTime = completedAt;
         page.LastError = null;
@@ -156,6 +171,9 @@ public sealed class ProjectPageExecutionCompletion
     public long PageId { get; set; }
 
     public string? LastGeneratedVueHash { get; set; }
+
+    /// <summary>外部导入是否真的写回了组件树；false 表示客户端只是探测/未确认，无需回写状态。</summary>
+    public bool Applied { get; set; } = true;
 }
 
 public sealed class ProjectPageBundleExtension

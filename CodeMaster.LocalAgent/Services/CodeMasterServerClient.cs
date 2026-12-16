@@ -54,6 +54,31 @@ public class CodeMasterServerClient
             token);
     }
 
+    public Task<ProjectPageDto> GetProjectPageAsync(string serverBaseUrl, long pageId, string? token)
+    {
+        return GetApiDataAsync<ProjectPageDto>(
+            serverBaseUrl,
+            $"/api/codegen/projectpage/getbyid/{pageId}",
+            token);
+    }
+
+    public Task<ProjectResetResultDto> ResetTestDataAsync(
+        string serverBaseUrl,
+        long projectId,
+        string? token,
+        bool skipArtifacts = false)
+    {
+        var path = $"/api/codegen/project/{projectId}/reset-test-data";
+        if (skipArtifacts)
+            path += "?skipArtifacts=true";
+
+        return PostApiDataAsync<object, ProjectResetResultDto>(
+            serverBaseUrl,
+            path,
+            new { },
+            token);
+    }
+
     public Task<BeginLocalAiChatResult> BeginLocalAiChatAsync(
         string serverBaseUrl,
         SendAiMessageRequest input,

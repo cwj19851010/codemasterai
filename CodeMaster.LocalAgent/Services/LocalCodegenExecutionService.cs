@@ -102,6 +102,7 @@ public class LocalCodegenExecutionService
                 "getFieldScripts" => await GetFieldScriptsAsync(request),
                 "saveFieldScripts" => await SaveFieldScriptsAsync(request),
                 "getDictTypes" => await GetDictTypesAsync(request),
+                "resetTestData" => await ResetTestDataAsync(request),
                 "migrateDatabase" => await MigrateDatabaseAsync(request),
                 "buildProject" => await BuildProjectAsync(request),
                 "buildFrontend" => await BuildFrontendAsync(request),
@@ -555,6 +556,70 @@ public class LocalCodegenExecutionService
         }).ToList();
 
         return LocalExecutionResult.OkData(result);
+    }
+
+    private async Task<LocalExecutionResult> ResetTestDataAsync(LocalExecutionRequest request)
+    {
+        var projectId = GetRequiredLong(request.Payload, "projectId", "id");
+        var bundle = await _serverClient.GetGenerationBundleAsync(request.ServerBaseUrl, projectId, request.AccessToken);
+        var project = bundle.Project;
+        ApplyProjectOverrides(project, request.Payload);
+
+        // 平台元数据在服务端；磁盘上的生成代码和生成库菜单在客户端本机。服务端只清元数据，
+        // 本机产物由这里按本地项目路径清理后合并进结果，避免服务端按不可达路径误报警告。
+        var result = await _serverClient.ResetTestDataAsync(
+            request.ServerBaseUrl,
+            projectId,
+            request.AccessToken,
+            skipArtifacts: true);
+
+        SweepLocalGeneratedCode(project, result);
+        ResetLocalGeneratedDatabase(project, result);
+        _metadataStore.DeleteMetadataFiles(projectId);
+
+        return LocalExecutionResult.OkData(result);
+    }
+
+    private static void SweepLocalGeneratedCode(Project project, ProjectResetResultDto result)
+    {
+        try
+        {
+            var sweep = GeneratedCodeOrphanSweeper.SweepAll(ResolveProjectRoot(project), project.ProjectName);
+            result.DeletedCodeFiles = sweep.DeletedFiles.Count;
+            result.DeletedCodeDirectories.AddRange(sweep.DeletedDirectories);
+            result.KeptCodeSlices.AddRange(sweep.KeptSlices.Select(slice =>
+                new ProjectResetKeptSliceDto
+                {
+                    Module = slice.ModuleName,
+                    Entity = slice.EntityName,
+                    Reason = slice.Reason
+                }));
+        }
+        catch (Exception ex)
+        {
+            result.Warnings.Add($"本地生成代码清理失败：{ex.Message}");
+        }
+    }
+
+    private static void ResetLocalGeneratedDatabase(Project project, ProjectResetResultDto result)
+    {
+        var menus = GeneratedProjectMenuResetter.Reset(project);
+        result.DeletedGeneratedMenus = menus.DeletedMenus;
+        result.DeletedRoleMenuLinks = menus.DeletedRoleMenuLinks;
+        if (!string.IsNullOrWhiteSpace(menus.Message))
+            result.Warnings.Add(menus.Message);
+    }
+
+    private static string ResolveProjectRoot(Project project)
+    {
+        var path = project.ProjectPath ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(project.ProjectName) &&
+            !path.EndsWith(project.ProjectName, StringComparison.OrdinalIgnoreCase))
+        {
+            path = Path.Combine(path, project.ProjectName);
+        }
+
+        return path;
     }
 
     private async Task<LocalExecutionResult> MigrateDatabaseAsync(LocalExecutionRequest request)

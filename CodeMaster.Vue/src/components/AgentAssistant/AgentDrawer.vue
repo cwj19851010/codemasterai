@@ -471,6 +471,16 @@
                     v-else-if="task.lastDiagnosis"
                     class="work-task-diagnosis"
                   >{{ task.lastDiagnosis }}</span>
+                  <el-button
+                    v-if="task.status === 'Failed'"
+                    class="work-task-retry"
+                    size="small"
+                    type="primary"
+                    plain
+                    :loading="retryingTaskId === task.id"
+                    :title="task.lastDiagnosis || '修复后重新执行该任务'"
+                    @click="retryFailedTask(task)"
+                  >修复并重试</el-button>
                 </div>
                 <details v-if="task.lastAttempt?.evidence" class="work-task-evidence">
                   <summary>
@@ -484,12 +494,6 @@
                     <li v-for="item in task.lastAttempt.evidence.supportingEvidence" :key="item">{{ item }}</li>
                   </ul>
                   <pre v-if="task.lastAttempt.evidence.diagnosticOutput">{{ task.lastAttempt.evidence.diagnosticOutput }}</pre>
-                  <el-button
-                    v-if="task.status === 'Failed' && task.lastAttempt.failureSignature"
-                    size="small"
-                    :loading="retryingTaskId === task.id"
-                    @click="retryFailedTask(task)"
-                  >重新排队</el-button>
                 </details>
                 <details v-if="task.lastAttempt?.repair" class="work-task-repair">
                   <summary>
@@ -1017,16 +1021,28 @@ const startWorkPlanPolling = streamingMessage => {
 }
 
 const retryFailedTask = async task => {
-  if (!workPlan.value || !task?.lastAttempt?.failureSignature) return
+  if (!workPlan.value || !task?.id || retryingTaskId.value) return
+  // The server treats an empty signature as "no staleness check". Older failures may only
+  // carry the signature on the evidence object, so try both before falling back to empty.
+  const failureSignature = task.lastAttempt?.failureSignature ||
+    task.lastAttempt?.evidence?.failureSignature || ''
   retryingTaskId.value = task.id
   try {
-    workPlan.value = await retryWorkPlanTask(workPlan.value.id, task.id, task.lastAttempt.failureSignature)
-    ElMessage.success('失败任务已重新排队，稍后继续执行')
+    workPlan.value = await retryWorkPlanTask(workPlan.value.id, task.id, failureSignature) || workPlan.value
+    ElMessage.success('任务已修复并重新排队，正在继续执行')
   } catch (error) {
-    ElMessage.error(error?.message || '任务重新排队失败')
+    ElMessage.error(error?.message || '任务修复重试失败')
     await loadWorkPlan()
+    return
   } finally {
     retryingTaskId.value = ''
+  }
+  // Requeue only resets the task to Ready; the plan needs an explicit resume to run it.
+  try {
+    await applyConfirmedWorkPlanMetadata()
+  } catch (error) {
+    ElMessage.error(error?.message || '任务已重新排队，但自动继续失败，请点「继续执行任务」')
+    await loadWorkPlan()
   }
 }
 
@@ -3476,6 +3492,11 @@ defineExpose({
 }
 
 .work-task-diagnosis { color: var(--el-color-danger); }
+
+.work-task-retry {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
 
 .empty-state {
   height: 100%;

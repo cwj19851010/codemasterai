@@ -148,16 +148,20 @@ export function generate(id, projectId, incremental = true) {
   )
 }
 
-export function inspectExternalChange(id) {
-  return request({ url: `/codegen/complexpageexternalsync/inspect/${id}`, method: 'get' })
+export function inspectExternalChange(id, projectId) {
+  return executeCodegenAction('inspectExternalChange', { pageId: id, projectId }, () =>
+    request({ url: `/codegen/complexpageexternalsync/inspect/${id}`, method: 'get' })
+  )
 }
 
-export function importExternalTemplate(id, confirmed = false) {
-  return request({
-    url: `/codegen/complexpageexternalsync/import/${id}`,
-    method: 'post',
-    params: { confirmed }
-  })
+export function importExternalTemplate(id, confirmed = false, projectId) {
+  return executeCodegenAction('importExternalTemplate', { pageId: id, projectId, confirmed }, () =>
+    request({
+      url: `/codegen/complexpageexternalsync/import/${id}`,
+      method: 'post',
+      params: { confirmed }
+    })
+  )
 }
 
 export function previewSynchronization(id) {

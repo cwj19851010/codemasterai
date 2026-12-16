@@ -123,11 +123,11 @@ public class ProjectController : ControllerBase
     /// 只删平台元数据，生成项目自己的数据库（SQLite/MySQL 等）不动。
     /// </remarks>
     [HttpPost("{id}/reset-test-data")]
-    public async Task<IActionResult> ResetTestData(long id)
+    public async Task<IActionResult> ResetTestData(long id, [FromQuery] bool skipArtifacts = false)
     {
         try
         {
-            var result = await _resetService.ResetAsync(id);
+            var result = await _resetService.ResetAsync(id, skipArtifacts);
             return Ok(ApiResponse<ProjectResetResultDto>.Success(
                 result,
                 $"已清理 {result.DeletedRows} 行，项目保持在初始化完成状态"));

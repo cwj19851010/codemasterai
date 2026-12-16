@@ -20,5 +20,9 @@ namespace CodeMaster.Application.Services.CodeGen;
 /// </remarks>
 public interface IProjectTestDataResetService : IApplicationService
 {
-    Task<ProjectResetResultDto> ResetAsync(long projectId);
+    /// <param name="skipArtifacts">
+    /// 只清理平台元数据，跳过服务器本机的生成代码扫描和生成库菜单清理。
+    /// 客户端（LocalAgent）本地执行时由客户端自己清理本机产物，避免服务端按不可达路径误报。
+    /// </param>
+    Task<ProjectResetResultDto> ResetAsync(long projectId, bool skipArtifacts = false);
 }

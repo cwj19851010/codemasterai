@@ -113,8 +113,7 @@ public class CodeMasterServerClientTests
     }
 
     [Fact]
-    public async Task InvokeLocalAiToolAsync_sends_known_version_and_reads_cache_metadata()
-    {
+    public async Task InvokeLocalAiToolAsync_sends_known_version_and_reads_cache_metadata()    {
         var handler = new StubHttpMessageHandler(_ => JsonResponse("""
             {
               "code": 200,
@@ -147,6 +146,94 @@ public class CodeMasterServerClientTests
         Assert.Equal("http://codemaster.test/api/agent/local/chat/invoke-tool", handler.RequestUri);
     }
 
+    [Fact]
+    public async Task GetProjectPageAsync_unwraps_page_and_project_id()
+    {
+        var handler = new StubHttpMessageHandler(_ => JsonResponse("""
+            {
+              "code": 200,
+              "message": "ok",
+              "data": {
+                "id": "7086015366884709803",
+                "projectId": "9007199254740993",
+                "moduleId": "2",
+                "pageKey": "order-list",
+                "pageName": "Order list"
+              }
+            }
+            """));
+        var client = new CodeMasterServerClient(new HttpClient(handler));
+
+        var page = await client.GetProjectPageAsync(
+            "http://codemaster.test",
+            7086015366884709803,
+            "server-token");
+
+        Assert.Equal(7086015366884709803, page.Id);
+        Assert.Equal(9007199254740993, page.ProjectId);
+        Assert.Equal("order-list", page.PageKey);
+        Assert.Equal("http://codemaster.test/api/codegen/projectpage/getbyid/7086015366884709803", handler.RequestUri);
+    }
+
+    [Fact]
+    public async Task ResetTestDataAsync_posts_skip_artifacts_and_unwraps_reset_result()
+    {
+        var handler = new StubHttpMessageHandler(_ => JsonResponse("""
+            {
+              "code": 200,
+              "message": "ok",
+              "data": {
+                "projectId": "42",
+                "projectName": "OrderManager",
+                "deletedRows": 17,
+                "tables": [
+                  { "table": "sys_ai_conversation", "deletedRows": 3 }
+                ],
+                "warnings": []
+              }
+            }
+            """));
+        var client = new CodeMasterServerClient(new HttpClient(handler));
+
+        var result = await client.ResetTestDataAsync(
+            "http://codemaster.test/",
+            42,
+            "server-token",
+            skipArtifacts: true);
+
+        Assert.Equal(42, result.ProjectId);
+        Assert.Equal("OrderManager", result.ProjectName);
+        Assert.Equal(17, result.DeletedRows);
+        Assert.Single(result.Tables);
+        Assert.Equal("sys_ai_conversation", result.Tables[0].Table);
+        Assert.Equal("POST", handler.Method);
+        Assert.Equal("server-token", handler.AuthorizationParameter);
+        Assert.Equal(
+            "http://codemaster.test/api/codegen/project/42/reset-test-data?skipArtifacts=true",
+            handler.RequestUri);
+    }
+
+    [Fact]
+    public async Task ResetTestDataAsync_without_skip_artifacts_uses_plain_endpoint()
+    {
+        var handler = new StubHttpMessageHandler(_ => JsonResponse("""
+            {
+              "code": 200,
+              "message": "ok",
+              "data": {
+                "projectId": "42",
+                "projectName": "OrderManager",
+                "deletedRows": 1
+              }
+            }
+            """));
+        var client = new CodeMasterServerClient(new HttpClient(handler));
+
+        await client.ResetTestDataAsync("http://codemaster.test", 42, null);
+
+        Assert.Equal("http://codemaster.test/api/codegen/project/42/reset-test-data", handler.RequestUri);
+    }
+
     private static HttpResponseMessage JsonResponse(string json)
     {
         return new HttpResponseMessage(HttpStatusCode.OK)
@@ -166,6 +253,8 @@ public class CodeMasterServerClientTests
 
         public string? RequestUri { get; private set; }
 
+        public string? Method { get; private set; }
+
         public string? AuthorizationScheme { get; private set; }
 
         public string? AuthorizationParameter { get; private set; }
@@ -175,6 +264,7 @@ public class CodeMasterServerClientTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             RequestUri = request.RequestUri?.ToString();
+            Method = request.Method.Method;
             AuthorizationScheme = request.Headers.Authorization?.Scheme;
             AuthorizationParameter = request.Headers.Authorization?.Parameter;
             RequestBody = request.Content?.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult();

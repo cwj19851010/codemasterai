@@ -368,16 +368,28 @@ public sealed class ProjectViewBuilderService : IProjectViewBuilderService
             .Where(item => item.Id == input.ModuleId && !item.IsDeleted && item.ProjectId == project.Id)
             .FirstAsync() ?? throw new InvalidOperationException($"Module {input.ModuleId} was not found in project {project.Id}.");
 
-        using var targetDb = CreateTargetDb(project);
+        SqlSugarClient? targetDb = null;
         try
         {
             var viewName = input.ViewName.Trim();
-            var viewExists = targetDb.DbMaintenance.GetViewInfoList(false)
-                .Any(item => string.Equals(item.Name, viewName, StringComparison.OrdinalIgnoreCase));
-            if (!viewExists && !definitionIsUnapplied)
-                throw new InvalidOperationException($"View {viewName} does not exist in the target database.");
+            var viewExists = false;
+            var columns = new List<ViewBuilderViewColumnDto>();
+            // A definition-only registration is stored before the physical view exists: the
+            // materialization migration creates it later, and the target database may not be
+            // reachable from this process at all (a Tauri project keeps its SQLite file on the
+            // client, so the stored ProjectPath is a client-local path that must never be
+            // resolved against the server working directory). Only a registration against an
+            // already-applied view needs to inspect the target database.
+            if (!definitionIsUnapplied)
+            {
+                targetDb = CreateTargetDb(project);
+                viewExists = targetDb.DbMaintenance.GetViewInfoList(false)
+                    .Any(item => string.Equals(item.Name, viewName, StringComparison.OrdinalIgnoreCase));
+                if (!viewExists)
+                    throw new InvalidOperationException($"View {viewName} does not exist in the target database.");
+                columns = ReadViewColumns(targetDb, viewName, project.DatabaseType);
+            }
 
-            var columns = viewExists ? ReadViewColumns(targetDb, viewName, project.DatabaseType) : [];
             var declaredFields = input.Fields ?? new List<ViewEntityFieldDefinitionDto>();
             if (columns.Count == 0 && declaredFields.Count == 0)
                 throw new InvalidOperationException($"View {viewName} has no readable columns.");
@@ -745,7 +757,7 @@ public sealed class ProjectViewBuilderService : IProjectViewBuilderService
         }
         finally
         {
-            targetDb.Ado.Close();
+            targetDb?.Ado.Close();
         }
     }
 

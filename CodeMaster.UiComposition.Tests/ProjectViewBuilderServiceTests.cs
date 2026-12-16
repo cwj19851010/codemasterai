@@ -362,6 +362,94 @@ public sealed class ProjectViewBuilderServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Definition_only_registration_does_not_resolve_client_project_path_against_server_filesystem()
+    {
+        // A Tauri project stores the client's Windows path (d:\MyCodes) and a relative SQLite
+        // connection string in the server metadata. On the Linux server that path is not rooted,
+        // so resolving it used to create <cwd>/d:\MyCodes on disk and fail with access denied.
+        // A definition-only registration must not touch the target database at all.
+        var blocker = Path.Combine(CodeMasterTestPaths.Root, $"view_builder_blocker_{Guid.NewGuid():N}");
+        File.WriteAllText(blocker, "not a directory");
+        try
+        {
+            var now = DateTime.UtcNow;
+            _db.Insertable(new Project
+            {
+                Id = 2,
+                TenantId = 7,
+                ProjectName = "ClientProject",
+                DisplayName = "Client project",
+                DatabaseType = DatabaseType.SQLite,
+                ConnectionString = @"Data Source=../../Database/..\..\Database\ClientProject.db",
+                ProjectPath = Path.Combine(blocker, "MyCodes"),
+                CreateBy = "test",
+                CreateUserId = 0,
+                UpdateUserId = 0,
+                CreateTime = now
+            }).ExecuteCommand();
+            _db.Insertable(new ProjectModule
+            {
+                Id = 3,
+                TenantId = 7,
+                ProjectId = 2,
+                ModuleName = "ClientModule",
+                ModuleDescription = "Client module",
+                Icon = string.Empty,
+                RoutePath = string.Empty,
+                Remark = string.Empty,
+                OrderNum = 1,
+                CreateBy = "test",
+                CreateUserId = 0,
+                UpdateUserId = 0,
+                CreateTime = now
+            }).ExecuteCommand();
+
+            var definitions = new ProjectViewDefinitionService(_db, _service);
+            var saved = await definitions.SaveAsync(new SaveProjectViewDefinitionDto
+            {
+                ProjectId = 2,
+                DefinitionKey = "client_profit_view",
+                ViewName = "client_profit_view",
+                Sql = "SELECT id AS project_id, name AS project_name FROM customer",
+                KeyColumn = "project_id",
+                AllowReplace = true,
+                Fields =
+                [
+                    new() { OutputName = "ProjectId", OutputColumn = "project_id", DataType = "long", LineageKind = ProjectViewLineageKind.Computed },
+                    new() { OutputName = "ProjectName", OutputColumn = "project_name", DataType = "string", LineageKind = ProjectViewLineageKind.Computed }
+                ]
+            });
+
+            var registered = await _service.RegisterReadOnlyViewEntityAsync(new RegisterReadOnlyViewEntityDto
+            {
+                ViewDefinitionId = saved.Id,
+                AllowUnappliedDefinition = true,
+                ProjectId = 2,
+                ModuleId = 3,
+                ViewName = saved.ViewName,
+                EntityName = "ClientProfitView",
+                DisplayName = "Client profit view",
+                KeyColumn = "project_id",
+                DataSourceType = PageDataSourceType.View,
+                Fields =
+                [
+                    new() { Name = "ProjectId", ColumnName = "project_id", DataType = "long" },
+                    new() { Name = "ProjectName", ColumnName = "project_name", DataType = "string" }
+                ]
+            });
+
+            Assert.True(registered.EntityId > 0);
+            var linked = await _db.Queryable<ProjectViewDefinition>().Where(item => item.Id == saved.Id).FirstAsync();
+            Assert.Equal(registered.EntityId, linked.ModuleEntityId);
+            Assert.False(Directory.Exists(Path.Combine(blocker, "MyCodes")));
+        }
+        finally
+        {
+            if (File.Exists(blocker)) File.Delete(blocker);
+        }
+    }
+
+    [Fact]
     public async Task RegisterReadOnlyViewEntity_rejects_duplicate_declared_output_aliases()
     {
         var view = await _service.CreateViewAsync(new CreateViewDefinitionDto
