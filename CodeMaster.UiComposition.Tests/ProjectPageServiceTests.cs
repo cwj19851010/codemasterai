@@ -2290,7 +2290,7 @@ public class ProjectPageServiceTests : IDisposable
     public async Task GeneratePage_WritesComplexPageMenuIntoGeneratedProjectAndUpdatesItIdempotently()
     {
         var root = Path.Combine(CodeMasterTestPaths.Root, $"complex_menu_{Guid.NewGuid():N}");
-        var databaseDirectory = Path.Combine(root, "Database");
+        var databaseDirectory = Path.Combine(root, "ComplexPageProject", "Database");
         Directory.CreateDirectory(databaseDirectory);
         var databasePath = Path.Combine(databaseDirectory, "menu-test.db");
         using var generatedDb = new SqlSugarClient(new ConnectionConfig
@@ -2308,7 +2308,7 @@ public class ProjectPageServiceTests : IDisposable
             {
                 ProjectPath = Path.Combine(root, "ComplexPageProject"),
                 DatabaseType = DatabaseType.SQLite,
-                ConnectionString = @"Data Source=..\..\Database\menu-test.db"
+                ConnectionString = @"Data Source=..\Database\menu-test.db"
             })
             .Where(item => item.Id == 1)
             .ExecuteCommandAsync();

@@ -261,8 +261,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
 }
 
 // SQLite 的相对路径不按进程工作目录解析，而是按项目根目录解析：
-// 生成项目约定 Data Source=..\..\Database\{库文件名}.db，WebApi 与 Migrator
-// 必须落到同一个文件上。绝对路径原样保留，裸文件名兼容老项目。
+// 生成项目约定 Data Source=..\Database\{库文件名}.db，WebApi 与 Migrator
+// 必须落到项目内同一个文件上。绝对路径原样保留，裸文件名兼容老项目。
 if (!string.IsNullOrWhiteSpace(dbProvider) && dbProvider.Contains("Sqlite", StringComparison.OrdinalIgnoreCase))
 {
     var rawDataSource = SqliteConnectionStringResolver.TryGetDataSource(connectionString);

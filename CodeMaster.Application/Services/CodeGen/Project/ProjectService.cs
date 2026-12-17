@@ -47,8 +47,8 @@ public class ProjectService : CrudApplicationService<Project, ProjectDto, Projec
 
     /// <summary>
     /// 创建项目：SQLite 连接串统一规范成
-    /// <c>Data Source=..\..\Database\{数据库名}.db</c>
-    /// （相对项目子目录，库文件放在项目目录上一级的 Database 文件夹里）
+    /// <c>Data Source=..\Database\{数据库名}.db</c>
+    /// （相对项目子目录，库文件放在项目目录内部的 Database 文件夹里）
     /// </summary>
     public override async Task<long> CreateAsync(CreateProjectDto input)
     {
@@ -1861,7 +1861,7 @@ public class ProjectService : CrudApplicationService<Project, ProjectDto, Projec
     /// <summary>
     /// 把项目里保存的 SQLite 连接串换算成新约定的绝对路径（给平台侧 SqlSugar 连接目标库用）。
     /// 规则见 <see cref="Core.Configuration.SqliteConnectionStringResolver"/>：
-    /// 库文件在 <c>{项目根}\..\Database\</c>，老项目的 Migrator 目录文件仍在则继续用它。
+    /// 库文件在 <c>{项目根}\Database\</c>，老项目的 Migrator 目录文件仍在则继续用它。
     /// </summary>
     public static string ResolveSqliteConnectionString(string? connectionString, string? projectRoot, string? projectName)
     {

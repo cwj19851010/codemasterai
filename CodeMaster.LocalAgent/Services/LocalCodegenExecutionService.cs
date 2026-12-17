@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using CodeMaster.Application.Dtos.CodeGen;
 using CodeMaster.Application.Services.CodeGen;
 using CodeMaster.Core.Enums;
@@ -1096,26 +1095,16 @@ public class LocalCodegenExecutionService
         if (project.DatabaseType != DatabaseType.SQLite)
             return connectionString;
 
-        var match = Regex.Match(connectionString, @"Data Source\s*=\s*([^;]+)", RegexOptions.IgnoreCase);
-        if (!match.Success)
-            return connectionString;
-
-        var dataSource = match.Groups[1].Value.Trim().Trim('"');
-        while (Regex.IsMatch(dataSource, @"^Data Source\s*=", RegexOptions.IgnoreCase))
-            dataSource = Regex.Replace(dataSource, @"^Data Source\s*=", "", RegexOptions.IgnoreCase).Trim().Trim('"');
-
-        // 只保留数据库文件名（与平台保存规则一致）
-        if (dataSource.Contains('\\') || dataSource.Contains('/'))
-        {
-            dataSource = Path.GetFileName(dataSource);
-        }
-
+        // 与平台侧、生成项目运行时共用同一套解析规则：库文件统一落在项目目录内的
+        // Database 文件夹（{项目根}\Database\{库}.db）。只用文件名定位，避免连接串里
+        // 相对路径层级不同导致本机 Agent 连到另一个库。
+        var dataSource = CodeMaster.Core.Configuration.SqliteConnectionStringResolver.TryGetDataSource(connectionString);
         if (string.IsNullOrWhiteSpace(dataSource) || Path.IsPathRooted(dataSource))
             return connectionString;
 
         var projectPath = GetFullProjectPath(project.ProjectName, project.ProjectPath);
-        var absolutePath = Path.GetFullPath(Path.Combine(projectPath, $"{project.ProjectName}.Migrator", dataSource));
-        return Regex.Replace(connectionString, @"Data Source\s*=\s*([^;]+)", "Data Source=" + absolutePath, RegexOptions.IgnoreCase);
+        return CodeMaster.Core.Configuration.SqliteConnectionStringResolver.ResolveForProject(
+            connectionString, projectPath, project.ProjectName);
     }
 
     private static async Task<string> RunCommandAsync(string fileName, IReadOnlyList<string> args, string workingDirectory, TimeSpan timeout)

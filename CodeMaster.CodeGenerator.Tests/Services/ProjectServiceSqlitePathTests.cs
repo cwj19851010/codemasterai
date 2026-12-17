@@ -5,7 +5,7 @@ namespace CodeMaster.CodeGenerator.Tests.Services;
 
 /// <summary>
 /// 创建/更新项目时 SQLite 连接串的规范化：统一成
-/// <c>Data Source=..\..\Database\{库文件名}.db</c>（不带项目名目录）。
+/// <c>Data Source=..\Database\{库文件名}.db</c>（不带项目名目录）。
 /// </summary>
 public class ProjectServiceSqlitePathTests
 {
@@ -27,13 +27,13 @@ public class ProjectServiceSqlitePathTests
             return;
         }
 
-        Assert.Equal(@"Data Source=..\..\Database\EngineeringManagement.db", result);
+        Assert.Equal(@"Data Source=..\Database\EngineeringManagement.db", result);
     }
 
     [Fact]
     public void Normalize_IsIdempotent()
     {
-        const string input = @"Data Source=..\..\Database\Erp.db";
+        const string input = @"Data Source=..\Database\Erp.db";
 
         var once = ProjectService.NormalizeSqliteConnectionString(Sqlite, input, "EngProj");
         var twice = ProjectService.NormalizeSqliteConnectionString(Sqlite, once, "EngProj");
@@ -48,7 +48,7 @@ public class ProjectServiceSqlitePathTests
         var result = ProjectService.NormalizeSqliteConnectionString(
             Sqlite, @"Data Source=..\..\Database\EngProj\Erp.db", "EngProj");
 
-        Assert.Equal(@"Data Source=..\..\Database\Erp.db", result);
+        Assert.Equal(@"Data Source=..\Database\Erp.db", result);
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class ProjectServiceSqlitePathTests
         Assert.Equal(string.Empty, result);
 
         result = ProjectService.NormalizeSqliteConnectionString(Sqlite, "Data Source=", "EngProj");
-        Assert.Equal(@"Data Source=..\..\Database\EngProj.db", result);
+        Assert.Equal(@"Data Source=..\Database\EngProj.db", result);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public class ProjectServiceSqlitePathTests
     {
         var result = ProjectService.NormalizeSqliteConnectionString(Sqlite, "Erp.db", null);
 
-        Assert.Equal(@"Data Source=..\..\Database\Erp.db", result);
+        Assert.Equal(@"Data Source=..\Database\Erp.db", result);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class ProjectServiceSqlitePathTests
     [Theory]
     [InlineData("Data Source=Erp.db", true)]
     [InlineData(@"Data Source=D:\data\Erp.db", true)]
-    [InlineData(@"Data Source=..\..\Database\Erp.db", false)]
+    [InlineData(@"Data Source=..\Database\Erp.db", false)]
     public void IsLegacy_DetectsOldStyleConnectionStrings(string connectionString, bool expected)
     {
         Assert.Equal(expected, ProjectService.IsLegacySqliteConnectionString(connectionString));

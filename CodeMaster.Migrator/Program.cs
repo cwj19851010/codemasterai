@@ -45,7 +45,7 @@ Console.WriteLine($"数据库提供程序: {dbProvider}");
 Console.WriteLine($"连接字符串: {MaskConnectionString(connectionString)}\n");
 
 // SQLite 的相对路径按项目根目录解析（不是进程工作目录）：生成项目的连接串是
-// Data Source=..\..\Database\{库文件名}.db，Migrator 与 WebApi 必须落到同一个文件。
+// Data Source=..\Database\{库文件名}.db，Migrator 与 WebApi 必须落到项目内同一个文件。
 if (dbProvider.Contains("Sqlite", StringComparison.OrdinalIgnoreCase))
 {
     var rawDataSource = SqliteConnectionStringResolver.TryGetDataSource(connectionString);

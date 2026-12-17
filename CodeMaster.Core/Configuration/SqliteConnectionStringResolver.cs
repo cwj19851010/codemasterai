@@ -6,9 +6,10 @@ namespace CodeMaster.Core.Configuration;
 /// SQLite 连接串里相对路径的解析规则。
 ///
 /// 生成项目采用下面这条约定：
-/// <code>Data Source=..\..\Database\{数据库名}.db</code>
+/// <code>Data Source=..\Database\{数据库名}.db</code>
 /// 它相对的是 <b>项目子目录</b>（<c>{项目}.WebApi</c> / <c>{项目}.Migrator</c>），
-/// 所以库文件最终落在项目目录的上一级 <c>Database\</c> 里，不再按项目名分目录。
+/// 所以库文件最终落在 <b>项目目录内部</b> 的 <c>Database\</c> 里（与两个子目录同级），
+/// 不再按项目名分目录，也不会落到项目目录的上一级。
 ///
 /// 之所以要显式解析，而不是依赖进程工作目录：<c>dotnet run</c> 不会把工作目录切到
 /// 项目目录，`--no-launch-profile`、`dotnet exec`、发布后直接跑 exe 更是各不相同。
@@ -17,6 +18,7 @@ namespace CodeMaster.Core.Configuration;
 ///
 /// 注意：两个子项目目录同层，所以这条相对路径对 WebApi 与 Migrator 都成立；
 /// 即便没有本解析器（老模板），只要工作目录是项目目录，结果也一样。
+/// 历史项目库在上一级 Database 目录，本解析器仍会把它们压平到项目内的 Database 目录。
 /// </summary>
 public static class SqliteConnectionStringResolver
 {
@@ -79,7 +81,7 @@ public static class SqliteConnectionStringResolver
     /// <list type="bullet">
     /// <item>绝对路径、<c>:memory:</c>、<c>file:</c> 原样返回。</item>
     /// <item>带目录的相对路径 → 相对项目子目录解析；若路径里带 <c>Database</c> 段，
-    /// 一律折算成 <c>Database\{库文件名}</c>（兼容早期带项目名子目录的写法）。</item>
+    /// 一律折算成项目内的 <c>Database\{库文件名}</c>（兼容早期「上一级 Database」及带项目名子目录的写法）。</item>
     /// <item>裸文件名 → 兼容老项目：<c>{项目}.Migrator</c> 下已有该文件就用它，否则落到 Database 目录。</item>
     /// </list>
     /// </summary>
@@ -94,12 +96,13 @@ public static class SqliteConnectionStringResolver
 
         if (HasDirectory(dataSource))
         {
-            // 早期约定是 Database\{项目名}\{库}.db，现在统一压平到 Database\{库}.db；
+            // 早期约定是「上一级 Database\{项目名}\{库}.db」，现在统一压平到「项目内 Database\{库}.db」；
             // 运行时与平台侧都按文件名定位，避免同一个项目出现两个库文件。
+            // anchor 是项目子目录（{项目}.WebApi / {项目}.Migrator），上一级即项目根目录。
             if (IsUnderDatabaseFolder(dataSource))
             {
                 var canonical = Path.GetFullPath(Path.Combine(
-                    anchor, "..", "..", DatabaseFolderName, Path.GetFileName(dataSource)));
+                    anchor, "..", DatabaseFolderName, Path.GetFileName(dataSource)));
                 return EnsureDirectory(canonical);
             }
 
@@ -114,6 +117,7 @@ public static class SqliteConnectionStringResolver
             if (File.Exists(legacyPath))
                 return Path.GetFullPath(legacyPath);
 
+            // anchor 是项目子目录，上一级即项目根目录。
             return EnsureDirectory(Path.GetFullPath(BuildAbsolutePath(Path.Combine(anchor, ".."), dataSource)));
         }
 
@@ -121,23 +125,21 @@ public static class SqliteConnectionStringResolver
     }
 
     /// <summary>
-    /// 按新约定拼出绝对路径：<c>{项目根}\..\Database\{库文件名}</c>。
+    /// 按新约定拼出绝对路径：<c>{项目根}\Database\{库文件名}</c>（库在项目目录内部）。
     /// </summary>
     /// <param name="projectRoot">项目根目录（含 .sln 的那一层）。</param>
     public static string BuildAbsolutePath(string projectRoot, string databaseFileName)
     {
-        var parent = Path.GetFullPath(Path.Combine(projectRoot, ".."));
-        return Path.Combine(parent, DatabaseFolderName, EnsureExtension(databaseFileName));
+        return Path.Combine(Path.GetFullPath(projectRoot), DatabaseFolderName, EnsureExtension(databaseFileName));
     }
 
     /// <summary>
-    /// 按新约定拼出相对连接串：<c>Data Source=..\..\Database\{库文件名}</c>。
-    /// （相对项目子目录，因此从 WebApi / Migrator 目录出发都指向同一个文件）
+    /// 按新约定拼出相对连接串：<c>Data Source=..\Database\{库文件名}</c>。
+    /// （相对项目子目录，因此从 WebApi / Migrator 目录出发都指向项目内 Database 里的同一个文件）
     /// </summary>
     public static string BuildRelativeConnectionString(string databaseFileName)
     {
         var relative = Path.Combine(
-            "..",
             "..",
             DatabaseFolderName,
             EnsureExtension(databaseFileName));
@@ -149,8 +151,7 @@ public static class SqliteConnectionStringResolver
     /// </summary>
     public static string GetDatabaseDirectory(string projectRoot)
     {
-        var parent = Path.GetFullPath(Path.Combine(projectRoot, ".."));
-        return Path.Combine(parent, DatabaseFolderName);
+        return Path.Combine(Path.GetFullPath(projectRoot), DatabaseFolderName);
     }
 
     /// <summary>

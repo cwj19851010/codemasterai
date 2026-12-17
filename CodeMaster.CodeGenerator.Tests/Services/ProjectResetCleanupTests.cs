@@ -94,7 +94,7 @@ public class ProjectResetCleanupTests
     {
         var root = NewProjectRoot();
         var databaseName = "reset-" + Guid.NewGuid().ToString("N") + ".db";
-        var database = Path.Combine(root, "..", "Database", databaseName);
+        var database = Path.Combine(root, "Database", databaseName);
         Directory.CreateDirectory(Path.GetDirectoryName(database)!);
         try
         {
@@ -120,7 +120,7 @@ public class ProjectResetCleanupTests
                 ProjectName = "Demo",
                 ProjectPath = root,
                 DatabaseType = DatabaseType.SQLite,
-                ConnectionString = $"Data Source=..\\..\\Database\\{databaseName}"
+                ConnectionString = $"Data Source=..\\Database\\{databaseName}"
             };
 
             var result = GeneratedProjectMenuResetter.Reset(project);
@@ -142,8 +142,16 @@ public class ProjectResetCleanupTests
         }
         finally
         {
-            // SqlSugar 的连接池会短暂持有 SQLite 句柄；库文件用唯一名字，交给系统清理临时目录。
-            Directory.Delete(root, recursive: true);
+            // SqlSugar 的连接池会短暂持有 SQLite 句柄，库文件用唯一名字；句柄释放前先跳过，
+            // 交给系统清理临时目录，避免测试因偶发的文件占用而失败。
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+                // 连接池尚未释放句柄，忽略。
+            }
         }
     }
 
@@ -158,7 +166,7 @@ public class ProjectResetCleanupTests
                 ProjectName = "Demo",
                 ProjectPath = root,
                 DatabaseType = DatabaseType.SQLite,
-                ConnectionString = $"Data Source=..\\..\\Database\\not-created.db"
+                ConnectionString = $"Data Source=..\\Database\\not-created.db"
             };
 
             var result = GeneratedProjectMenuResetter.Reset(project);

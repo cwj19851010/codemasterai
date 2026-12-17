@@ -661,8 +661,8 @@ export default service
     /// </summary>
     private async Task UpdateDatabaseConfigAsync(string projectPath, string projectName, string databaseType, string connectionString)
     {
-        // SQLite 统一落到「项目目录上一级 / Database / 库文件名」，
-        // 连接串写成相对项目子目录的形式（..\..\Database\{库}.db）。
+        // SQLite 统一落到「项目目录内部 / Database / 库文件名」，
+        // 连接串写成相对项目子目录的形式（..\Database\{库}.db）。
         // 两端（WebApi / Migrator）都按同一基准解析，工作目录不同也不会连到两个库上。
         var finalConnectionString = connectionString;
         if (databaseType == "SQLite" && !ProjectService.IsLegacySqliteConnectionString(connectionString))

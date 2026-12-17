@@ -69,9 +69,9 @@ public class ProjectInitializationDatabaseConfigTests
                 projectName,
                 root,
                 "SQLite",
-                $@"Data Source=..\..\Database\Erp.db");
+                $@"Data Source=..\Database\Erp.db");
 
-            var expectedRelative = $@"..\\..\\Database\\Erp.db";
+            var expectedRelative = $@"..\\Database\\Erp.db";
             foreach (var path in new[]
                      {
                          Path.Combine(webApiPath, "appsettings.json"),
@@ -84,15 +84,15 @@ public class ProjectInitializationDatabaseConfigTests
                 Assert.DoesNotContain("old.db", content);
             }
 
-            // 库文件目录要提前建出来，否则 SQLite 报 unable to open database file
-            Assert.True(Directory.Exists(Path.Combine(Path.GetDirectoryName(root)!, "Database")));
+            // 库文件目录建在项目内部，否则 SQLite 报 unable to open database file
+            Assert.True(Directory.Exists(Path.Combine(root, "Database")));
         }
         finally
         {
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
 
-            var databaseDirectory = Path.Combine(Path.GetDirectoryName(root)!, "Database", projectName);
+            var databaseDirectory = Path.Combine(root, "Database");
             if (Directory.Exists(databaseDirectory))
                 Directory.Delete(databaseDirectory, recursive: true);
         }
