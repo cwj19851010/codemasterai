@@ -665,16 +665,36 @@ export default service
         // 连接串写成相对项目子目录的形式（..\Database\{库}.db）。
         // 两端（WebApi / Migrator）都按同一基准解析，工作目录不同也不会连到两个库上。
         var finalConnectionString = connectionString;
-        if (databaseType == "SQLite" && !ProjectService.IsLegacySqliteConnectionString(connectionString))
+        if (string.Equals(databaseType, "SQLite", StringComparison.OrdinalIgnoreCase))
         {
-            var dbFileName = ProjectService.ExtractSqliteFileName(connectionString);
-            if (string.IsNullOrWhiteSpace(dbFileName))
-                dbFileName = $"{projectName}.db";
+            // 写 appsettings 是全新生成项目的唯一入口，这里必须无条件规范化到新约定
+            // ..\Database\{库}.db：WebApi 与 Migrator 是同层子目录，两者用同一条相对路径
+            // 才能解析到项目根下的同一个库。
+            //
+            // 不能沿用 ProjectService.IsLegacySqliteConnectionString 的「老项目保护」：
+            // 裸文件名正是这里要修的形态——它会被两个子目录按各自工作目录解析成两个库
+            // （迁移建在 {项目}.Migrator\ 下、服务连到 {项目}.WebApi\ 空库，启动时报
+            // no such table: sys_tasks）。老项目保护属于元数据层（ProjectService.UpdateAsync），
+            // 不该让生成出来的 appsettings 也跟着写坏。
+            //
+            // 只有用户显式指定的外部数据源（绝对路径 / file: / :memory:）才原样保留。
+            var dataSource = ProjectService.ExtractSqliteDataSource(connectionString);
+            var isExternalDataSource = !string.IsNullOrWhiteSpace(dataSource)
+                && (Path.IsPathRooted(dataSource)
+                    || dataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(dataSource, ":memory:", StringComparison.OrdinalIgnoreCase));
 
-            finalConnectionString = SqliteConnectionStringResolver.BuildRelativeConnectionString(dbFileName);
+            if (!isExternalDataSource)
+            {
+                var dbFileName = ProjectService.ExtractSqliteFileName(connectionString);
+                if (string.IsNullOrWhiteSpace(dbFileName))
+                    dbFileName = $"{projectName}{SqliteConnectionStringResolver.DefaultExtension}";
 
-            // SQLite 不会创建上级目录，提前建出来，避免 "unable to open database file"
-            Directory.CreateDirectory(SqliteConnectionStringResolver.GetDatabaseDirectory(projectPath));
+                finalConnectionString = SqliteConnectionStringResolver.BuildRelativeConnectionString(dbFileName);
+
+                // SQLite 不会创建上级目录，提前建出来，避免 "unable to open database file"
+                Directory.CreateDirectory(SqliteConnectionStringResolver.GetDatabaseDirectory(projectPath));
+            }
         }
 
         var utf8WithoutBom = new UTF8Encoding(false);

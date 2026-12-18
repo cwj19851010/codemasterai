@@ -98,6 +98,101 @@ public class ProjectInitializationDatabaseConfigTests
         }
     }
 
+    [Fact]
+    public async Task Step3_Sqlite_NormalizesBareFileName_ToSharedDatabaseFolder()
+    {
+        // 裸文件名会被两个子目录按各自工作目录解析成两个库：
+        // 迁移建在 {项目}.Migrator\ 下、服务连到 {项目}.WebApi\ 空库，
+        // 启动时报 no such table: sys_tasks。必须统一规范化到项目内 Database。
+        var root = Path.Combine(CodeMasterTestPaths.Root, $"CodeMasterSqliteBare-{Guid.NewGuid():N}");
+        var projectName = $"SampleProject{Guid.NewGuid():N}";
+        var webApiPath = Path.Combine(root, $"{projectName}.WebApi");
+        var migratorPath = Path.Combine(root, $"{projectName}.Migrator");
+        Directory.CreateDirectory(webApiPath);
+        Directory.CreateDirectory(migratorPath);
+
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(root, ".codemaster-init-state.json"),
+                "{\"DatabaseConfigured\":false}");
+            foreach (var path in new[]
+                     {
+                         Path.Combine(webApiPath, "appsettings.json"),
+                         Path.Combine(webApiPath, "appsettings.Development.json"),
+                         Path.Combine(migratorPath, "appsettings.json")
+                     })
+            {
+                await File.WriteAllTextAsync(
+                    path,
+                    "{\"ConnectionStrings\":{\"DefaultConnection\":\"Data Source=old.db\"},\"DbProvider\":\"Sqlite\"}");
+            }
+
+            var service = new ProjectInitializationService(new ConfigurationBuilder().Build());
+            await service.Step3_UpdateDatabaseConfigAsync(
+                projectName,
+                root,
+                "SQLite",
+                "Data Source=EngineeringManagement7.db");
+
+            var expectedRelative = $@"..\\Database\\EngineeringManagement7.db";
+            foreach (var path in new[]
+                     {
+                         Path.Combine(webApiPath, "appsettings.json"),
+                         Path.Combine(webApiPath, "appsettings.Development.json"),
+                         Path.Combine(migratorPath, "appsettings.json")
+                     })
+            {
+                var content = await File.ReadAllTextAsync(path);
+                Assert.Contains(expectedRelative, content);
+                Assert.DoesNotContain("Data Source=EngineeringManagement7.db\"", content);
+            }
+
+            Assert.True(Directory.Exists(Path.Combine(root, "Database")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Step3_Sqlite_KeepsAbsolutePathUntouched()
+    {
+        // 用户显式指定的绝对路径是外部数据源，不能被压平到项目内 Database。
+        var root = Path.Combine(CodeMasterTestPaths.Root, $"CodeMasterSqliteAbs-{Guid.NewGuid():N}");
+        var projectName = $"SampleProject{Guid.NewGuid():N}";
+        var webApiPath = Path.Combine(root, $"{projectName}.WebApi");
+        var migratorPath = Path.Combine(root, $"{projectName}.Migrator");
+        Directory.CreateDirectory(webApiPath);
+        Directory.CreateDirectory(migratorPath);
+
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(root, ".codemaster-init-state.json"),
+                "{\"DatabaseConfigured\":false}");
+            var appsettings = Path.Combine(webApiPath, "appsettings.json");
+            await File.WriteAllTextAsync(
+                appsettings,
+                "{\"ConnectionStrings\":{\"DefaultConnection\":\"old\"},\"DbProvider\":\"Sqlite\"}");
+
+            var service = new ProjectInitializationService(new ConfigurationBuilder().Build());
+            var absolute = $@"Data Source=D:\\Shared\\External.db";
+            await service.Step3_UpdateDatabaseConfigAsync(projectName, root, "SQLite", absolute);
+
+            var content = await File.ReadAllTextAsync(appsettings);
+            Assert.Contains("External.db", content);
+            Assert.DoesNotContain("Database", content);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("<DbProvider>PostgreSQL</DbProvider>")]
     [InlineData("<DbProvider Condition=\"'$(DbProvider)'==''\">PostgreSQL</DbProvider>")]

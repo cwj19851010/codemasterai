@@ -126,9 +126,10 @@ const buildConnection = (dbType, f) => {
     case 5:
       return `Data Source=${f.host || '127.0.0.1'}:${f.port || 1521}/${f.database};User ID=${f.username};Password=${f.password};`
     case 4:
-      // 相对项目子目录（Xxx.WebApi / Xxx.Migrator）：项目目录上一级 / Database / 库文件名
+      // 相对项目子目录（Xxx.WebApi / Xxx.Migrator）：项目目录内的 Database / 库文件名。
+      // 两个子目录同层，这条相对路径从任一侧出发都指向项目内同一个库；
       // 后端会按同样的规则再规范一次，这里给出的是给用户看的最终形态。
-      return `Data Source=..\\..\\Database\\${sqliteFileName.value}`
+      return `Data Source=..\\Database\\${sqliteFileName.value}`
     default:
       return `Server=${f.host || '127.0.0.1'};Port=${f.port || 3306};Database=${f.database};User ID=${f.username};Password=${f.password};Character Set=utf8mb4;SslMode=None;AllowPublicKeyRetrieval=True;`
   }

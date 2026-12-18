@@ -120,7 +120,7 @@ const form = reactive({
   displayName: '',
   projectPath: '',
   databaseType: 4,
-  connectionString: 'Data Source=CodeMaster.db',
+  connectionString: 'Data Source=..\\Database\\CodeMaster.db',
   frontendPort: 5173,
   backendPort: 5000
 })
