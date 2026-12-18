@@ -484,10 +484,13 @@ public class TemplateExportServiceTests
         var root = Path.Combine(CodeMasterTestPaths.Root, $"codemaster-template-export-tests-{Guid.NewGuid():N}");
         var layoutDirectory = Path.Combine(root, "CodeMaster.Vue", "src", "layout");
         var layoutPath = Path.Combine(layoutDirectory, "index.vue");
+        var routerDirectory = Path.Combine(root, "CodeMaster.Vue", "src", "router");
+        var routerPath = Path.Combine(routerDirectory, "index.js");
 
         try
         {
             Directory.CreateDirectory(layoutDirectory);
+            Directory.CreateDirectory(routerDirectory);
             await File.WriteAllTextAsync(layoutPath,
                 """
                 <template>
@@ -512,6 +515,28 @@ public class TemplateExportServiceTests
                 .header-item { display: flex; }
                 </style>
                 """);
+            await File.WriteAllTextAsync(routerPath,
+                """
+                export const constantRoutes = [
+                  {
+                    path: '/',
+                    children: [
+                      {
+                        path: 'dashboard',
+                        name: 'Dashboard',
+                        component: () => import('@/views/dashboard/index.vue')
+                      },
+                      // 全屏 Agent 工作台：左侧项目、右上历史对话、右下对话区。
+                      {
+                        path: 'agent/workspace',
+                        name: 'AgentWorkspace',
+                        component: () => import('@/views/agent/workspace.vue'),
+                        meta: { title: 'Agent 工作台', hidden: true, noCache: true }
+                      }
+                    ]
+                  }
+                ]
+                """);
 
             var service = new TemplateExportService();
             await service.RemoveFrontendAgentReferencesAsync(root);
@@ -523,6 +548,11 @@ public class TemplateExportServiceTests
             Assert.DoesNotContain("agent-trigger", result);
             Assert.Contains("theme-picker", result);
             Assert.Contains("header-item", result);
+
+            var routerResult = await File.ReadAllTextAsync(routerPath);
+            Assert.DoesNotContain("agent/workspace", routerResult);
+            Assert.DoesNotContain("AgentWorkspace", routerResult);
+            Assert.Contains("Dashboard", routerResult);
         }
         finally
         {

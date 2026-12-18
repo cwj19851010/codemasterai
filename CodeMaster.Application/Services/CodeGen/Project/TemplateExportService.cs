@@ -839,13 +839,57 @@ public class TemplateExportService
 
     internal async Task RemoveFrontendAgentReferencesAsync(string tempDir)
     {
+        var utf8WithoutBom = new UTF8Encoding(false);
+
+        // 平台版路由里有全屏 Agent 工作台入口，生成项目不含 agent 视图，必须一并移除，
+        // 否则 Vite 会因找不到 views/agent/workspace.vue 直接构建失败。
+        var routerPath = Path.Combine(tempDir, "CodeMaster.Vue", "src", "router", "index.js");
+        if (File.Exists(routerPath))
+        {
+            var routerLines = (await File.ReadAllLinesAsync(routerPath, utf8WithoutBom)).ToList();
+            while (true)
+            {
+                var markerIndex = routerLines.FindIndex(line =>
+                    line.Contains("agent/workspace", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("AgentWorkspace", StringComparison.Ordinal));
+                if (markerIndex < 0)
+                    break;
+
+                var startIndex = markerIndex;
+                while (startIndex >= 0 && routerLines[startIndex].Trim() != "{")
+                    startIndex--;
+
+                if (startIndex < 0)
+                    throw new InvalidOperationException("Unable to locate the Agent route object start in CodeMaster.Vue/src/router/index.js");
+
+                var depth = 0;
+                var endIndex = -1;
+                for (var i = startIndex; i < routerLines.Count; i++)
+                {
+                    depth += routerLines[i].Count(ch => ch == '{');
+                    depth -= routerLines[i].Count(ch => ch == '}');
+                    if (depth == 0)
+                    {
+                        endIndex = i;
+                        break;
+                    }
+                }
+
+                if (endIndex < startIndex)
+                    throw new InvalidOperationException("Unable to locate the Agent route object end in CodeMaster.Vue/src/router/index.js");
+
+                routerLines.RemoveRange(startIndex, endIndex - startIndex + 1);
+            }
+
+            await File.WriteAllLinesAsync(routerPath, routerLines, utf8WithoutBom);
+        }
+
         var layoutPath = Path.Combine(tempDir, "CodeMaster.Vue", "src", "layout", "index.vue");
         if (!File.Exists(layoutPath))
         {
             return;
         }
 
-        var utf8WithoutBom = new UTF8Encoding(false);
         var lines = (await File.ReadAllLinesAsync(layoutPath, utf8WithoutBom)).ToList();
         var result = new List<string>(lines.Count);
 

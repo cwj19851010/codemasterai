@@ -57,6 +57,7 @@
       "CodeMaster.Core/Attributes/ExportIgnoreAttribute.cs",
       "CodeMaster.Core/Attributes/LogAttribute.cs",
       "CodeMaster.Core/Authorization/DynamicApiPermissionAttribute.cs",
+      "CodeMaster.Core/Authorization/IUserPermissionProvider.cs",
       "CodeMaster.Core/Authorization/PermissionAttribute.cs",
       "CodeMaster.Core/Common/ApiResponse.cs",
       "CodeMaster.Core/Configuration/CacheOptions.cs",
@@ -176,6 +177,7 @@
       "CodeMaster.Application/Services/System/SysRoleService.cs",
       "CodeMaster.Application/Services/System/SysTenantService.cs",
       "CodeMaster.Application/Services/System/SysUserService.cs",
+      "CodeMaster.Application/Services/System/UserPermissionCache.cs",
       "CodeMaster.Application/Services/CrudApplicationService.cs",
       "CodeMaster.Application/Services/CrudServiceBase.cs",
       "CodeMaster.Application/Services/DataPermissionContext.cs",
@@ -271,6 +273,7 @@
       "CodeMaster.Migrator/CodeMaster.Migrator.csproj"
     ],
     "frontend": [
+      "CodeMaster.Vue/public/*.svg",
       "CodeMaster.Vue/src/api/auth.js",
       "CodeMaster.Vue/src/api/monitor/online.js",
       "CodeMaster.Vue/src/api/monitor/task.js",
